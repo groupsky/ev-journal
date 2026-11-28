@@ -187,7 +187,19 @@ Left out for now:
   join the level rates and the months, with the same rules; `dry-run`
   prints the rates and counts of each source (`live`, `ovms`), with the
   full nights of 5 h or more. Their SoC scale is a guess (screen %, turned
-  into BMS %): see [home-charge.md](home-charge.md), "OVMS exports". No outside temperature is read yet. The time is rounded up to
+  into BMS %): see [home-charge.md](home-charge.md), "OVMS exports".
+- **Night temperature** ([#36](https://github.com/groupsky/ev-journal/issues/36)):
+  low and mid charge about 6 % slower below 5 °C than above 15 °C (344 OVMS
+  home charges). So the battery kW of each level is scaled to the forecast
+  night: kW × (1 + 0.003 × (t − ref)), with t clamped to −15…35 °C. t is the
+  mean Open-Meteo `temperature_2m` forecast of the hours in the night zone,
+  at the home place (from the places seed, rounded to 0.01°, about 1 km);
+  the same free Open-Meteo API as the road estimate, one call per run, no
+  key. ref is the median outside °C at the start of the charges that teach
+  the levels: only the OVMS charges carry one (`ambient_c`); with none it
+  is 12 °C. With no home place, or when the call fails, the kW stay as they
+  are. The advice JSON gives `night_temp_c` (null when not known). The
+  time is rounded up to
   the step of the car's charge timer (`EVJ_TIMER_STEP_MIN`, 15 min). The
   start is the end less that time.
 - When even the high level cannot reach the target inside the zone, the
