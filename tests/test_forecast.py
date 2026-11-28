@@ -714,4 +714,6 @@ def test_the_plan_uses_the_night_temperature():
 def test_the_reference_temperature_of_the_levels():
     hc = [HomeCharge(0, 9, 8, 30, 50, "", 8, t) for t in (2.0, 10.0, 18.0)]
     assert forecast.ref_temp(hc + [_night(15.4, 14.3, 8.0)]) == 10.0
+    short = HomeCharge(0, 2, 2, 30, 36, "", 1, -20.0)  # a top-up teaches no level
+    assert forecast.ref_temp(hc + [short]) == 10.0
     assert forecast.ref_temp([_night(15.4, 14.3, 8.0)]) == forecast.REF_C

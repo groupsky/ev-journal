@@ -91,8 +91,13 @@ def levels(hc) -> list[tuple[str, float, float]]:
 
 def ref_temp(hc) -> float:
     """The outside °C the learned level kW stand for: the median of the
-    charges with a temperature; REF_C when none has one."""
-    ts = [c.temp_c for c in hc if c.temp_c is not None]
+    charges that teach a level (as in level_rates) and have a temperature;
+    REF_C when none has one."""
+    ts = [
+        c.temp_c
+        for c in hc
+        if c.temp_c is not None and c.hours >= MIN_LEVEL_HOURS and c.battery_kwh
+    ]
     return statistics.median(ts) if ts else REF_C
 
 

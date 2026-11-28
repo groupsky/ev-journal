@@ -198,7 +198,11 @@ Left out for now:
   key. ref is the median outside °C at the start of the charges that teach
   the levels: only the OVMS charges carry one (`ambient_c`); with none it
   is 12 °C. With no home place, or when the call fails, the kW stay as they
-  are. The advice JSON gives `night_temp_c` (null when not known). The
+  are. The advice JSON gives `night_temp_c` (null when not known). High
+  gets the same scale: the data was too noisy to tell for high. Limits: the
+  live charges carry no temperature, so ref comes from the older OVMS
+  charges only, and it is the car's reading at the start, while t is the
+  forecast mean of the night. The
   time is rounded up to
   the step of the car's charge timer (`EVJ_TIMER_STEP_MIN`, 15 min). The
   start is the end less that time.
