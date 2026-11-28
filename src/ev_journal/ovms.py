@@ -279,6 +279,7 @@ def home_charges(cs: list[Charge], kwh_per_pct: float, tz) -> list[homecharge.Ho
             c.soc_end,
             month_key(c.start, tz)[0],
             c.hours,
+            c.ambient_c,
         )
         for c in cs
         if c.at_home and c.meter_kwh

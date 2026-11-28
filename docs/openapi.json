@@ -78,6 +78,17 @@
             "title": "Message",
             "type": "string"
           },
+          "night_temp_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Night Temp C"
+          },
           "normal_kwh": {
             "title": "Normal Kwh",
             "type": "number"

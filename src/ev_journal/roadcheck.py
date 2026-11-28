@@ -216,6 +216,31 @@ def _meteo(client: Client, pts: list, rules: Rules) -> list[dict]:
     return out
 
 
+def night_temp(fetch, lat: float, lon: float, zone: tuple) -> float | None:
+    """The mean Open-Meteo forecast temperature_2m (°C) of the hours in the
+    night zone (start, end) at a place; None when no hour is in it (#36).
+    fetch is urllib_fetch or a test stand-in."""
+    q = urllib.parse.urlencode(
+        {
+            "latitude": f"{lat:.2f}",  # about 1 km: enough for a temperature
+            "longitude": f"{lon:.2f}",
+            "hourly": "temperature_2m",
+            "forecast_days": 2,
+            "timeformat": "unixtime",
+            "timezone": "GMT",
+        }
+    )
+    _h, data = fetch(f"{OPEN_METEO}?{q}")
+    h = data.get("hourly") or {}
+    z0, z1 = (z.timestamp() for z in zone)
+    ts = [
+        v
+        for t, v in zip(h.get("time") or [], h.get("temperature_2m") or [], strict=False)
+        if v is not None and z0 <= t < z1
+    ]
+    return sum(ts) / len(ts) if ts else None
+
+
 def assess(
     pts: list,
     times: list[float],

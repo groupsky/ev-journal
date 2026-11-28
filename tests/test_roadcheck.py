@@ -360,3 +360,23 @@ def test_points_below_the_reserve_make_no_call():
     assert out["points"] == [
         {"level": None, "what": [], "at": rc._iso(START, UTC), "source": "none"}
     ]
+
+
+def test_night_temp_is_the_mean_of_the_night_hours():
+    from datetime import UTC
+
+    z0 = datetime(2026, 2, 2, 22, tzinfo=UTC)
+    z1 = datetime(2026, 2, 3, 6, tzinfo=UTC)
+    h0 = int(z0.timestamp())
+    times = [h0 + 3600 * i for i in range(-2, 10)]
+    temps = [9.0, 9.0] + [float(i) for i in range(8)] + [9.0, None]
+    urls = []
+
+    def fetch(url):
+        urls.append(url)
+        return {}, {"hourly": {"time": times, "temperature_2m": temps}}
+
+    assert rc.night_temp(fetch, 0.1234, 0.5678, (z0, z1)) == 3.5
+    assert "latitude=0.12&longitude=0.57" in urls[0]
+    empty = lambda url: ({}, {"hourly": {}})  # noqa: E731
+    assert rc.night_temp(empty, 0.1, 0.1, (z0, z1)) is None
