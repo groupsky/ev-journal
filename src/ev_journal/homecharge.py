@@ -82,6 +82,7 @@ class HomeCharge:
     soc_end: float
     month: str = ""
     hours: float = 0.0  # time with power in the charging blocks (#36)
+    temp_c: float | None = None  # outside °C at the start, when known (#36)
 
     @property
     def dsoc(self) -> float:

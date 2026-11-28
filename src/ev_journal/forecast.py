@@ -40,6 +40,12 @@ MIN_LEVEL_HOURS = 3.0
 DISPLAY = (-1.51, 49 / 46)
 MIN_DISPLAY_PAIRS = 20
 MIN_DISPLAY_SPAN = 20.0  # the pairs must span this many BMS %, so the slope is sound
+# Low and mid charge about 6 % slower below 5 °C than above 15 °C (344 OVMS
+# home charges, 2024-11 → 2025-12, #36). The band middles are about 20 °C
+# apart, so the battery kW changes by this share per °C of the night.
+TEMP_SLOPE = 0.003
+REF_C = 12.0  # the temperature of the learned kW, when no charge has one
+TEMP_RANGE = (-15.0, 35.0)  # a night temperature is clamped to this
 LEVEL_BG = {"low": "ниско", "mid": "средно", "high": "високо"}
 DETOUR = 1.3  # road km per km in a straight line, for km_home (#27)
 DEFAULT_KWH_PER_KM = 0.18  # when the recent trips give no kWh per km
@@ -81,6 +87,28 @@ def levels(hc) -> list[tuple[str, float, float]]:
             kw = meter_kw * ref_kw / ref_meter
         out.append((name, meter_kw, kw))
     return out
+
+
+def ref_temp(hc) -> float:
+    """The outside °C the learned level kW stand for: the median of the
+    charges that teach a level (as in level_rates) and have a temperature;
+    REF_C when none has one."""
+    ts = [
+        c.temp_c
+        for c in hc
+        if c.temp_c is not None and c.hours >= MIN_LEVEL_HOURS and c.battery_kwh
+    ]
+    return statistics.median(ts) if ts else REF_C
+
+
+def at_temp(levels, temp_c: float | None, ref_c: float = REF_C) -> list:
+    """The levels with the battery kW scaled to the night temperature:
+    kW × (1 + TEMP_SLOPE × (t − ref_c)). None: the levels as they are."""
+    if temp_c is None:
+        return list(levels)
+    t = min(max(temp_c, TEMP_RANGE[0]), TEMP_RANGE[1])
+    f = 1 + TEMP_SLOPE * (t - ref_c)
+    return [(name, meter_kw, kw * f) for name, meter_kw, kw in levels]
 
 
 def display_map(pairs: list[tuple[float, float]]) -> tuple[float, float]:
@@ -550,13 +578,18 @@ def plan(
     levels=LEVELS,
     disp: tuple[float, float] = DISPLAY,
     running: tuple[float, datetime] | None = None,
+    night_temp=None,
+    ref_c: float = REF_C,
 ) -> dict | None:
     """Fill r.forecasts (the scored last days) and return the advice for the
     next morning: tomorrow in the evening, today after midnight.
 
     The pool takes the days up to the one before that morning, so in the
     evening today's trips count. Then the evening forecast is the same as
-    the back-test's forecast for that day."""
+    the back-test's forecast for that day.
+
+    night_temp(zone) gives the forecast mean outside °C of the night zone,
+    or None; the level kW are scaled to it from ref_c (#36)."""
     local = datetime.fromtimestamp(now / 1000, tz)
     today = local.date()
     past = daily_need(r, tz, today - timedelta(days=1))
@@ -590,6 +623,8 @@ def plan(
     hhmm = (departures or {}).get(f.day_type, departure)
     dep = datetime.combine(day, time.fromisoformat(hhmm), tz) if hhmm else None
     zone = night_zone(day - timedelta(days=1), tz)
+    temp_c = night_temp(zone) if night_temp else None
+    levels = at_temp(levels, temp_c, ref_c)
     a = advise(
         soc_now, f.bad_kwh, kwh_per_pct, zone, dep, reserve_pct, local, step_min, levels, running
     )
@@ -607,6 +642,7 @@ def plan(
         "departure": dep.isoformat() if dep else None,
         "capped": a.capped,
         "preheat_off": preheat_off,
+        "night_temp_c": None if temp_c is None else round(temp_c, 1),
         **running_json(a),
         "message": message(f, soc_now, a, preheat_off, disp=disp),
         "effects": [

@@ -677,3 +677,43 @@ def test_a_running_charge_after_departure_gives_no_reach():
     assert a.charging_now and a.reach_zone_end is None and a.reach_departure is None
     f = forecast.Forecast(date(2026, 11, 17), "workday", 15.0, 22.0)
     assert message(f, 90, a, False).endswith("Зарежда сега на средно от 21:25.")
+
+
+def test_a_cold_night_charges_slower():
+    # #36: low and mid are about 6 % slower below 5 °C than above 15 °C.
+    lv = [("mid", 1.93, 1.72)]
+    cold, warm = forecast.at_temp(lv, 0.0, 12.0), forecast.at_temp(lv, 20.0, 12.0)
+    assert cold[0][2] == pytest.approx(1.72 * (1 - 0.036))
+    assert warm[0][2] / cold[0][2] == pytest.approx(1.06 / 1.0, abs=0.01)
+    assert forecast.at_temp(lv, None, 12.0) == lv
+    assert forecast.at_temp(lv, -40.0, 12.0) == forecast.at_temp(lv, -15.0, 12.0)
+
+
+def test_the_plan_uses_the_night_temperature():
+    r = result(28, 5.0)
+    now = int(at(date(2026, 2, 2), 20).timestamp() * 1000)
+    zones = []
+
+    def night(t):
+        def get(zone):
+            zones.append(zone)
+            return t
+
+        return get
+
+    warm = plan(r, UTC, now, 20.0, KPP, set(), departure="06:00", night_temp=night(20.0))
+    cold = plan(r, UTC, now, 20.0, KPP, set(), departure="06:00", night_temp=night(-5.0))
+    assert zones[0] == night_zone(date(2026, 2, 2), UTC)
+    assert (warm["night_temp_c"], cold["night_temp_c"]) == (20.0, -5.0)
+    assert warm["target"] == cold["target"] and warm["level"] == cold["level"]
+    assert cold["start"] < warm["start"] and cold["end"] == warm["end"]
+    none = plan(r, UTC, now, 20.0, KPP, set(), departure="06:00")
+    assert none["night_temp_c"] is None
+
+
+def test_the_reference_temperature_of_the_levels():
+    hc = [HomeCharge(0, 9, 8, 30, 50, "", 8, t) for t in (2.0, 10.0, 18.0)]
+    assert forecast.ref_temp(hc + [_night(15.4, 14.3, 8.0)]) == 10.0
+    short = HomeCharge(0, 2, 2, 30, 36, "", 1, -20.0)  # a top-up teaches no level
+    assert forecast.ref_temp(hc + [short]) == 10.0
+    assert forecast.ref_temp([_night(15.4, 14.3, 8.0)]) == forecast.REF_C

@@ -227,6 +227,7 @@ class Result:
     backtest: list[float] = field(default_factory=list)  # end SoC errors, %
     soc_model: "object | None" = None  # homecharge.Model of all home charges
     levels: list | None = None  # forecast.levels(): battery kW per AC level (#36)
+    level_ref_c: float | None = None  # forecast.ref_temp(): the °C of those kW (#36)
     level_months: dict = field(default_factory=dict)  # month → forecast.level_rates()
     level_sources: dict = field(default_factory=dict)  # live / ovms → HomeCharge list (#62)
     forecasts: list = field(default_factory=list)  # forecast.Forecast, scored days

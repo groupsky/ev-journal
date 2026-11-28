@@ -79,6 +79,7 @@ class Advice(BaseModel):
     departure: str | None
     capped: bool
     preheat_off: bool
+    night_temp_c: float | None = None  # forecast mean outside °C of the night zone (#36)
     message: str
     score: dict[str, Score]
     soc_arrival: float | None = None  # only with soc or km_home (#27)

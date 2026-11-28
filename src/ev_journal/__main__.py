@@ -20,6 +20,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -86,7 +87,7 @@ def compute(s: Settings) -> Result:
     heating.totals(r, ps, ZoneInfo(s.tz))
     r.heating_rows = heating.journey_rows(r, outdoor)
     home_charge_model(s, db, r, set(home), end, ovms_rows)
-    advice(s, db, r)
+    advice(s, db, r, pl)
     return r
 
 
@@ -136,7 +137,25 @@ def preheats(s: Settings, db: Influx, r: Result, home: set[int], start: int, end
     return sorted(ps, key=lambda p: p.start), prices, outdoor
 
 
-def advice(s: Settings, db: Influx, r: Result) -> None:
+def night_temp(pl: list) -> Callable | None:
+    """zone → the forecast mean outside °C of the night at home (Open-Meteo,
+    #36), None when it fails; None with no home place."""
+    home = next((p for p in pl if p.kind == "home"), None)
+    if home is None:
+        return None
+
+    def get(zone) -> float | None:
+        try:
+            fetch = lambda url: roadcheck.urllib_fetch(url, timeout=5)  # noqa: E731
+            return roadcheck.night_temp(fetch, home.lat, home.lon, zone)
+        except Exception as e:  # noqa: BLE001 - the advice goes on without it
+            print(f"ev-journal: no night temperature: {e!r}", file=sys.stderr)
+            return None
+
+    return get
+
+
+def advice(s: Settings, db: Influx, r: Result, pl: list = ()) -> None:
     """Tomorrow's forecast and charging advice (#9)."""
     tz, now = ZoneInfo(s.tz), int(time.time() * 1000)
     y = time.gmtime().tm_year
@@ -167,6 +186,8 @@ def advice(s: Settings, db: Influx, r: Result) -> None:
         r.levels or forecast.LEVELS,
         forecast.display_map(source.soc_pairs(db, now - 90 * 86_400_000)),
         running,
+        night_temp(pl),
+        r.level_ref_c if r.level_ref_c is not None else forecast.REF_C,
     )
 
 
@@ -182,6 +203,7 @@ def charge_models(s: Settings, r: Result, hc: list, ovms_rows=()) -> None:
     ov = ovms.home_charges(ov, r.soc_model.kwh_per_pct, ZoneInfo(s.tz))
     r.level_sources = {"live": hc, "ovms": ov}
     r.levels = forecast.levels(hc + ov)
+    r.level_ref_c = forecast.ref_temp(hc + ov)
     for c in hc + ov:
         r.level_months.setdefault(c.month, []).append(c)
     r.level_months = {k: forecast.level_rates(v) for k, v in sorted(r.level_months.items())}
