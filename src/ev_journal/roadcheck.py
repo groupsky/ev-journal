@@ -225,6 +225,7 @@ def night_temp(fetch, lat: float, lon: float, zone: tuple) -> float | None:
             "latitude": f"{lat:.2f}",  # about 1 km: enough for a temperature
             "longitude": f"{lon:.2f}",
             "hourly": "temperature_2m",
+            "past_days": 1,  # after midnight the zone started yesterday
             "forecast_days": 2,
             "timeformat": "unixtime",
             "timezone": "GMT",

@@ -146,7 +146,8 @@ def night_temp(pl: list) -> Callable | None:
 
     def get(zone) -> float | None:
         try:
-            return roadcheck.night_temp(roadcheck.urllib_fetch, home.lat, home.lon, zone)
+            fetch = lambda url: roadcheck.urllib_fetch(url, timeout=5)  # noqa: E731
+            return roadcheck.night_temp(fetch, home.lat, home.lon, zone)
         except Exception as e:  # noqa: BLE001 - the advice goes on without it
             print(f"ev-journal: no night temperature: {e!r}", file=sys.stderr)
             return None
