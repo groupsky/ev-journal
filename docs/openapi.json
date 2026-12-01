@@ -501,7 +501,7 @@
                 "type": "null"
               }
             ],
-            "description": "The first 12 V reading after a park of at least 6 h, V.",
+            "description": "Always null because resting 12 V voltage is unavailable.",
             "title": "Aux 12V Rest"
           },
           "cell_spread_mv": {

@@ -235,7 +235,7 @@ class HealthDay(BaseModel):
         description="The day's highest module temperature spread, °C."
     )
     aux_12v_rest: float | None = Field(
-        description="The first 12 V reading after a park of at least 6 h, V."
+        description="Always null because resting 12 V voltage is unavailable."
     )
 
 

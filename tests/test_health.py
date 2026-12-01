@@ -1,5 +1,8 @@
 """Health series rules with made-up frames (#49)."""
 
+import json
+import sqlite3
+from contextlib import closing
 from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
@@ -7,7 +10,7 @@ from conftest import TOKEN, CheckedClient
 
 from ev_journal import places
 from ev_journal.api import create_app
-from ev_journal.health import Frames, Health, summarize
+from ev_journal.health import Frames, Health, init, summarize
 
 UTC = ZoneInfo("UTC")
 H = 3_600_000
@@ -51,25 +54,6 @@ def test_null_fields_on_a_day_with_only_garbage():
     row = summarize(fr, UTC)[d]
     assert all(row[f] is None for f in row if f != "fan") and row["fan"] == {}
     assert summarize(Frames(), UTC) == {}
-
-
-def test_aux_12v_rest_is_the_first_reading_after_a_6h_park():
-    d = "2026-03-02"
-    fr = Frames(
-        last_aux_before=ms(d, -1),  # parked only 2 h before the first reading
-        bms=[
-            bms(ms(d, 1), aux_12v=14.2),
-            bms(ms(d, 2), aux_12v=99.0),  # garbage: neither a reading nor a park end
-            bms(ms(d, 6.5), aux_12v=14.1),  # 5.5 h after 01:00: too short
-            bms(ms(d, 13), aux_12v=12.6),  # 6.5 h park: the rest reading
-            bms(ms(d, 13.1), aux_12v=14.3),
-            bms(ms(d, 20), aux_12v=12.5),  # a second long park the same day: first one wins
-        ],
-    )
-    assert summarize(fr, UTC)[d]["aux_12v_rest"] == 12.6
-    # No reading before the window counts as a long park.
-    fr.last_aux_before = None
-    assert summarize(fr, UTC)[d]["aux_12v_rest"] == 14.2
 
 
 def test_days_split_in_local_time():
@@ -140,6 +124,34 @@ def test_cached_past_days_are_not_read_again(tmp_path):
     assert reads == [(ms("2026-01-01"), ms("2026-01-25"))]  # only the days not yet read
 
 
+def test_daily_resting_voltage_is_null_for_cached_and_fresh_days(tmp_path):
+    cached_day = "2026-03-01"
+    yesterday = "2026-03-02"
+    today = "2026-03-03"
+    h, reads = make(
+        tmp_path,
+        {
+            yesterday: Frames(bms=[bms(ms(yesterday, 1), aux_12v=12.6)]),
+            today: Frames(bms=[bms(ms(today, 1), aux_12v=14.2)]),
+        },
+        today,
+    )
+    cached = summarize(Frames(soh=[(ms(cached_day, 1), 97.0)]), UTC)[cached_day]
+    cached["aux_12v_rest"] = 14.2
+    with closing(sqlite3.connect(h.db_path)) as db, db:
+        init(db)
+        db.execute("INSERT INTO health_days VALUES (?, ?)", (cached_day, json.dumps(cached)))
+
+    app = create_app(h.db_path, TOKEN, UTC, health_daily=h.daily)
+    client = CheckedClient(app)
+    client.headers["Authorization"] = f"Bearer {TOKEN}"
+    rows = client.get("/health/daily", params={"from": cached_day, "to": today}).json()
+    assert [row["day"] for row in rows] == [cached_day, yesterday, today]
+    assert all(row["aux_12v_rest"] is None for row in rows)
+    assert rows[0]["soh_max"] == 97.0
+    assert reads == [(ms(yesterday), ms(today, 24))]
+
+
 def test_api_health_routes(tmp_path):
     days = {
         "2026-02-10": Frames(
@@ -179,8 +191,6 @@ def test_frames_are_read_day_by_day_and_split_on_the_row_limit():
             self.windows = []
 
         def query(self, q):
-            if "last(" in q:
-                return []
             t0, t1 = (int(x.split("ms")[0]) for x in q.split("time >= ")[1].split(" AND time < "))
             if t1 - t0 > 12 * H:  # this made-up server has a row limit
                 raise RuntimeError("InfluxDB returned a partial result (row limit)")

@@ -122,18 +122,21 @@ The car app draws battery health trends from `/health/daily` and
     with quiet frames. `cell_spread_mv_max`: the highest, over all frames.
   - `module_temp_spread_c_max`: the highest `value` of homy's
     `derived/module_temp_spread_c`.
-  - `aux_12v_rest`: the first valid `aux_12v` of the day that comes 6 h or
-    more after the valid one before it (a park of at least 6 h, before the
-    12 V charger lifts the voltage). With no valid reading in the 30 days
-    before, the first reading counts too.
+  - `aux_12v_rest` is always `null`. The old rule used the first 12 V
+    reading after a park of at least 6 h. A check across 88 days found
+    values on 87 days. Of those, 63 were above 13.5 V, 23 were between
+    12.0 and 13.5 V, and 1 was below 12.0 V. The 12 V charger was already
+    on for most of those readings. The field stays in the API for existing
+    clients. A true resting voltage is currently unavailable.
+    [homy#1485](https://github.com/groupsky/homy/issues/1485)
   - Fan: per month and `fan_status` step 1–9, the frame count and the median
     `fan_feedback`.
 - **Garbage frames:** a value outside its physical bounds is dropped. Cell
   voltage 1–5 V and module temperatures −40–100 °C (so a spread of 0–140 °C)
   are the bounds of homy's `ioniq-cell-health` bot; a cell pair with max
   below min is dropped too, as there. The others are plain sanity limits:
-  SoH 50–110 %, isolation 1–10 000 kΩ (0 means "not measured"), 12 V
-  8–16 V, fan feedback 0–255. The numbers are in `health.py`.
+  SoH 50–110 %, isolation 1–10 000 kΩ (0 means "not measured"),
+  fan feedback 0–255. The numbers are in `health.py`.
 - **Load and cache:** past days do not change, so each day before yesterday
   is read once, in one call per month (InfluxDB is read day by day inside it, and a day that hits the row limit is read in halves), and kept in the SQLite
   `health_days` table (a day without car data too, as an empty row).

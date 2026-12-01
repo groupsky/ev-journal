@@ -278,8 +278,9 @@ For the trend charts on the car app's Health tab
 `GET /health/daily?from=YYYY-MM-DD&to=YYYY-MM-DD` gives one row per local day
 with car data, oldest first: `{"day", "soh_max", "isolation_min_kohm",
 "cell_spread_mv", "cell_spread_mv_max", "module_temp_spread_c_max",
-"aux_12v_rest"}`. A field is `null` on a day without a valid value. `from`
-after `to`, or more than 10 years, gets `422`.
+"aux_12v_rest"}`. The `aux_12v_rest` field is always `null`. Other health
+values are `null` on days without a valid reading. `from` after `to`, or
+more than 10 years, gets `422`.
 
 `GET /health/fan?months=12` gives, per month and per `fan_status` step (1–9),
 `{"month": "YYYY-MM", "step", "count", "fan_feedback_median"}`, over the last
