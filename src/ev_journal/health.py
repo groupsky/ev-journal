@@ -14,7 +14,6 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-PARK_MS = 6 * 3_600_000  # a park of at least this long before a 12 V reading
 QUIET_A = 5.0  # cell spread median only over frames with |hv_a| below this
 
 # Physical bounds. A value outside them is a garbage frame and is dropped.
@@ -24,7 +23,6 @@ CELL_V = (1.0, 5.0)
 MODULE_SPREAD_C = (0.0, 140.0)  # module temperatures -40..100 °C
 SOH = (50.0, 110.0)
 ISOLATION_KOHM = (1.0, 10_000.0)  # 0 is "not measured"
-AUX_V = (8.0, 16.0)
 FAN_FEEDBACK = (0.0, 255.0)
 FAN_STEPS = range(1, 10)
 
@@ -34,7 +32,6 @@ FIELDS = (
     "cell_spread_mv",
     "cell_spread_mv_max",
     "module_temp_spread_c_max",
-    "aux_12v_rest",
 )
 
 
@@ -50,7 +47,6 @@ class Frames:
     bms: list[dict] = field(default_factory=list)  # bms/2101 rows with "time"
     soh: list[tuple[int, float | None]] = field(default_factory=list)  # bms/2105
     module_spread: list[tuple[int, float | None]] = field(default_factory=list)
-    last_aux_before: int | None = None  # time of the last valid 12 V reading before
 
 
 def _in(v, bounds: tuple[float, float]) -> bool:
@@ -65,7 +61,7 @@ def summarize(fr: Frames, tz: ZoneInfo) -> dict[str, dict]:
     def day(t: int) -> dict:
         key = datetime.fromtimestamp(t / 1000, tz).date().isoformat()
         return acc.setdefault(
-            key, {"soh": [], "iso": [], "quiet": [], "all": [], "mod": [], "aux": None, "fan": {}}
+            key, {"soh": [], "iso": [], "quiet": [], "all": [], "mod": [], "fan": {}}
         )
 
     for t, v in fr.soh:
@@ -76,8 +72,7 @@ def summarize(fr: Frames, tz: ZoneInfo) -> dict[str, dict]:
         d = day(t)
         if _in(v, MODULE_SPREAD_C):
             d["mod"].append(v)
-    last_aux = fr.last_aux_before
-    for r in sorted(fr.bms, key=lambda r: r["time"]):
+    for r in fr.bms:
         t = int(r["time"])
         d = day(t)
         if _in(r.get("isolation_kohm"), ISOLATION_KOHM):
@@ -88,11 +83,6 @@ def summarize(fr: Frames, tz: ZoneInfo) -> dict[str, dict]:
             d["all"].append(mv)
             if r.get("hv_a") is not None and abs(r["hv_a"]) < QUIET_A:
                 d["quiet"].append(mv)
-        aux = r.get("aux_12v")
-        if _in(aux, AUX_V):
-            if d["aux"] is None and (last_aux is None or t - last_aux >= PARK_MS):
-                d["aux"] = aux
-            last_aux = t
         step, fb = r.get("fan_status"), r.get("fan_feedback")
         if step is not None and int(step) == step and int(step) in FAN_STEPS:
             if _in(fb, FAN_FEEDBACK):
@@ -108,7 +98,6 @@ def summarize(fr: Frames, tz: ZoneInfo) -> dict[str, dict]:
             "cell_spread_mv": round(statistics.median(d["quiet"]), 1) if d["quiet"] else None,
             "cell_spread_mv_max": round(max(d["all"]), 1) if d["all"] else None,
             "module_temp_spread_c_max": max(d["mod"], default=None),
-            "aux_12v_rest": d["aux"],
             "fan": d["fan"],
         }
     return out
@@ -190,7 +179,11 @@ class Health:
 
     def daily(self, first: date, last: date) -> list[dict]:
         """One row per local day with car data, oldest first."""
-        return [{"day": k, **{f: v[f] for f in FIELDS}} for k, v in self._days(first, last).items()]
+        # Cached days can still contain the old estimate.
+        return [
+            {"day": k, **{f: v[f] for f in FIELDS}, "aux_12v_rest": None}
+            for k, v in self._days(first, last).items()
+        ]
 
     def fan(self, months: int) -> list[dict]:
         """Per month and fan step: frame count and median fan_feedback,
