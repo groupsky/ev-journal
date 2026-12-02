@@ -256,18 +256,21 @@ The answer has one entry per point, in the same order:
 - `skipped` as in `GET /road-check`. With `"quota"` no call was made, and
   every point has `level: null`, `source: "none"`.
 
-`POST /proxy/routes` asks Google Routes `computeRoutes` (driving, with
-traffic) with the field mask `routes.duration,routes.distanceMeters`:
+`POST /proxy/routes` asks Google Routes `computeRoutes` for a driving route
+with traffic. The field mask is
+`routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline`.
 
 ```json
 {"origin": {"lat": 0.1, "lon": 0.2}, "destination": {"lat": 0.3, "lon": 0.4},
  "departure": "2026-01-12T08:00:00Z"}
 ```
 
-`departure` is optional; null or in the past means now. The answer is
-`{"duration_s": 987, "distance_m": 12345}`; both `null` when Google finds
-no route. The server's Google key must allow the Routes API from a server;
-the car's Android key does not.
+`departure` is optional. Null or in the past means now. The answer is
+`{"duration_s": 987, "distance_m": 12345, "polyline": "<encoded>"}`.
+`polyline` is `null` when Google omits it. All three fields are `null` when
+Google finds no route. Logs omit coordinates and the polyline. The server's
+Google key must allow the Routes API from a server. The car's Google key is
+for Android clients.
 
 ## Health series
 

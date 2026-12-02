@@ -22,12 +22,12 @@ def test_routes_sends_a_small_mask_and_the_key_in_a_header(capsys):
     out = proxy.routes(
         Client(fake, None, None, KEY), KEY, (0.1, 0.2), (0.3, 0.4), 1_800_000_000_000
     )
-    assert out == {"duration_s": 987, "distance_m": 12345}
+    assert out == {"duration_s": 987, "distance_m": 12345, "polyline": None}
     ((url, body, headers),) = fake.calls
     assert url == proxy.ROUTES and KEY not in url
     assert headers == {
         "X-Goog-Api-Key": KEY,
-        "X-Goog-FieldMask": "routes.duration,routes.distanceMeters",
+        "X-Goog-FieldMask": "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline",
     }
     assert body["origin"]["location"]["latLng"] == {"latitude": 0.1, "longitude": 0.2}
     assert body["destination"]["location"]["latLng"] == {"latitude": 0.3, "longitude": 0.4}
@@ -40,7 +40,7 @@ def test_routes_sends_a_small_mask_and_the_key_in_a_header(capsys):
 
 def test_routes_without_a_route():
     out = proxy.routes(Client(Fake({}), None, None, KEY), KEY, (0.1, 0.2), (0.3, 0.4))
-    assert out == {"duration_s": None, "distance_m": None}
+    assert out == {"duration_s": None, "distance_m": None, "polyline": None}
 
 
 def test_the_key_never_appears_in_routes_errors(capsys):
