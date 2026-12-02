@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from ev_journal.roadcheck import Client
 
 ROUTES = "https://routes.googleapis.com/directions/v2:computeRoutes"
-ROUTES_FIELDS = "routes.duration,routes.distanceMeters"  # small mask: small cost
+ROUTES_FIELDS = "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
 
 
 def _point(lat: float, lon: float) -> dict:
@@ -24,8 +24,7 @@ def routes(
     destination: tuple[float, float],
     departure_ms: int | None = None,
 ) -> dict:
-    """Duration with traffic (s) and distance (m) of the first route; both
-    None when Google finds no route."""
+    """Return duration with traffic (s), distance (m) and the first route's encoded polyline."""
     body = {
         "origin": _point(*origin),
         "destination": _point(*destination),
@@ -43,6 +42,7 @@ def routes(
     return {
         "duration_s": int(float(dur.rstrip("s"))) if dur else None,
         "distance_m": first.get("distanceMeters"),
+        "polyline": (first.get("polyline") or {}).get("encodedPolyline"),
     }
 
 

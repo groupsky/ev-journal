@@ -1760,11 +1760,24 @@
             ],
             "description": "Driving time with traffic, s. Null: no route.",
             "title": "Duration S"
+          },
+          "polyline": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Encoded route polyline. Null if Google omits it.",
+            "title": "Polyline"
           }
         },
         "required": [
           "duration_s",
-          "distance_m"
+          "distance_m",
+          "polyline"
         ],
         "title": "RoutesAnswer",
         "type": "object"
@@ -4394,7 +4407,7 @@
     },
     "/proxy/routes": {
       "post": {
-        "description": "Driving time with traffic and distance from Google Routes, with\nthe server's key (#70).",
+        "description": "Driving time with traffic, distance and encoded polyline from Google Routes,\nwith the server's key (#70).",
         "operationId": "post_proxy_routes_proxy_routes_post",
         "requestBody": {
           "content": {

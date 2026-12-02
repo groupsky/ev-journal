@@ -379,6 +379,7 @@ class RoutesIn(BaseModel):
 class RoutesAnswer(BaseModel):
     duration_s: int | None = Field(description="Driving time with traffic, s. Null: no route.")
     distance_m: int | None = Field(description="Distance, m. Null: no route.")
+    polyline: str | None = Field(description="Encoded route polyline. Null if Google omits it.")
 
 
 class TrackPoint(BaseModel):
@@ -1317,8 +1318,8 @@ def create_app(
         "/proxy/routes", response_model=RoutesAnswer, responses=px, dependencies=[Depends(rate)]
     )
     def post_proxy_routes(p: RoutesIn):
-        """Driving time with traffic and distance from Google Routes, with
-        the server's key (#70)."""
+        """Driving time with traffic, distance and encoded polyline from Google Routes,
+        with the server's key (#70)."""
         if routes_proxy is None:
             raise Fail(503, "no Google Routes key")
         dep = None if p.departure is None else int(p.departure.timestamp() * 1000)

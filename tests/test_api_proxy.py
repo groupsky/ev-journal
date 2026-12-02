@@ -92,12 +92,21 @@ def test_road_proxy_shares_the_quota(tmp_path, data_dir):
     assert fake.calls[0][1][0]["p"] == "0.100000,0.200000"
 
 
-def test_routes_proxy(tmp_path, data_dir):
-    fake = Fake([({}, {"routes": [{"distanceMeters": 12345, "duration": "987s"}]})])
+@pytest.mark.parametrize("polyline", ["??_pR_af@", None])
+def test_routes_proxy(tmp_path, data_dir, capsys, caplog, polyline):
+    route = {"distanceMeters": 12345, "duration": "987s"}
+    if polyline is not None:
+        route["polyline"] = {"encodedPolyline": polyline}
+    fake = Fake([({}, {"routes": [route]})])
     c, _ = app_client(data_dir, settings(tmp_path), fake, who=CAR)
     r = c.post("/proxy/routes", json=ROUTES | {"departure": "2000-01-01T00:00:00Z"})
-    assert r.json() == {"duration_s": 987, "distance_m": 12345}
+    assert r.status_code == 200
+    assert r.json() == {"duration_s": 987, "distance_m": 12345, "polyline": polyline}
     assert "departureTime" not in fake.calls[0][1]  # a past departure is now
+    out = capsys.readouterr()
+    assert "call google-routes ok" in out.err
+    if polyline is not None:
+        assert all(polyline not in log for log in (out.out, out.err, caplog.text))
 
 
 def test_keys_never_in_errors_answers_or_logs(tmp_path, data_dir, capsys):
