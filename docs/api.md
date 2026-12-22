@@ -180,13 +180,27 @@ No check when no trip is likely or the trip has no usual way.
   the car passes. Only for the points that are not GREEN, the surface
   conditions (5 accesses per point), which give `what`. `mindist` is always
   sent, so Xweather does not skip close points.
+- **One paid point per forecast id** (#80), for the summary and for the
+  detail. All points with the same Xweather `id` have the same forecast, so
+  the first one is asked and its timeline answers the others, each for its
+  own time. A timeline is used for 15 minutes, and only for a time within
+  30 minutes of one of its periods; other points are asked themselves.
+  - Which id a place (a cell of about 100 m) has is kept in the SQLite file
+    (`road_ids`), also over a restart.
+  - Always asked: a place not seen before, a place not checked for 7 days (a
+    wrong link could hide ice), and a place where two points gave two ids.
+  - When the same point gives a new id, the new link replaces the old one. If
+    the id of the asked point has changed, the points it stood for are asked
+    in a second call.
 - Where Xweather has no road data, a free Open-Meteo estimate with the
   `EVJ_ROAD_*` rules of the README: ice from the air temperature,
   precipitation and dew point; fog from the visibility. The car app uses the
   same first rules: keep them in step when one side changes.
 - Quota: the account is shared with the car app. Each Xweather answer gives
   `X-RateLimit-Remaining-Period`. The check is skipped (`skipped: "quota"`)
-  when the last known value minus the points is under `EVJ_ROAD_RESERVE`;
+  when the last known value minus the points to ask is under
+  `EVJ_ROAD_RESERVE`. When only the second summary call would go under it,
+  its points get the estimate and `skipped` has `"summary: quota"`;
   the detail call is skipped (`skipped: "detail: quota"`) when it would go
   under it. The last value counts only in the same UTC month: the quota
   period is a month.
@@ -233,8 +247,8 @@ memory; a restart resets it.
 call failed (the log has the reason).
 
 `POST /proxy/road` runs the road check above at the points the car sends:
-summary first, detail only for the points that are not GREEN, `mindist`,
-the same quota and reserve rule (the quota is shared with the road check),
+summary first, detail only for the points that are not GREEN, one paid
+point per forecast id, `mindist`, the same quota and reserve rule (the quota is shared with the road check),
 and the Open-Meteo estimate where there is no road data. At most 500
 points; `at` needs a time zone:
 
