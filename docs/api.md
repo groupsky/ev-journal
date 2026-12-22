@@ -183,13 +183,13 @@ No check when no trip is likely or the trip has no usual way.
 - **One paid point per forecast id** (#80), for the summary and for the
   detail. All points with the same Xweather `id` have the same forecast, so
   the first one is asked and its timeline answers the others, each for its
-  own time. A timeline is used for 15 minutes, and only for a time within
-  30 minutes of one of its periods; other points are asked themselves.
+  own time. A timeline is used for 15 minutes, and only for a time it
+  covers; other points are asked themselves.
   - Which id a place (a cell of about 100 m) has is kept in the SQLite file
     (`road_ids`), also over a restart.
   - Always asked: a place not seen before, a place not checked for 7 days (a
     wrong link could hide ice), and a place where two points gave two ids.
-  - When the same point gives a new id, the new link replaces the old one. If
+  - Each point keeps the last id it gave: a new id replaces the old one. If
     the id of the asked point has changed, the points it stood for are asked
     in a second call.
 - Where Xweather has no road data, a free Open-Meteo estimate with the
@@ -199,11 +199,15 @@ No check when no trip is likely or the trip has no usual way.
 - Quota: the account is shared with the car app. Each Xweather answer gives
   `X-RateLimit-Remaining-Period`. The check is skipped (`skipped: "quota"`)
   when the last known value minus the points to ask is under
-  `EVJ_ROAD_RESERVE`. When only the second summary call would go under it,
-  its points get the estimate and `skipped` has `"summary: quota"`;
+  `EVJ_ROAD_RESERVE`. When some points already have an answer, only the
+  others are not asked: they get the estimate, and `skipped` has
+  `"summary: quota"`;
   the detail call is skipped (`skipped: "detail: quota"`) when it would go
   under it. The last value counts only in the same UTC month: the quota
   period is a month.
+- When a later Xweather call fails, the answers before it are kept, and
+  `skipped` has `"summary: failed"` (those points get the estimate) or
+  `"detail: failed"` (no `what`).
 - When the Open-Meteo call fails, the road data is kept, the points without
   it are left out, and `skipped` has `"estimate"` (reasons are joined by
   `; `). With no point known at all, `level` is `null`.

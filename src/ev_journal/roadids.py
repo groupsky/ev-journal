@@ -12,9 +12,10 @@ import threading
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS road_ids (y INTEGER NOT NULL, x INTEGER NOT NULL,
-  id TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL, seen_at INTEGER NOT NULL,
-  PRIMARY KEY (y, x, id));
+  lat REAL NOT NULL, lon REAL NOT NULL, id TEXT NOT NULL, seen_at INTEGER NOT NULL,
+  PRIMARY KEY (y, x, lat, lon));
 """
+NO_DATA = ""  # the id of a point without road data
 CELL_DEG = 0.0009  # of latitude: about 100 m
 LINK_MS = 7 * 86_400_000  # ask again after this: a wrong link could hide ice
 TIMELINE_MS = 15 * 60_000
@@ -32,55 +33,51 @@ class RoadIds:
         self._db = sqlite3.connect(path, check_same_thread=False)
         self._db.executescript(SCHEMA)
         self._lock = threading.Lock()
-        self._timelines: dict[tuple[str, str], tuple[int, list]] = {}
+        self._timelines: dict[tuple[str, str], tuple[int, float, list]] = {}
 
     def link(self, lat: float, lon: float, now_ms: int) -> str | None:
         """The id of this place; None: ask it (unknown, two ids, or not
         checked for 7 days)."""
-        with self._lock:
-            rows = self._db.execute(
-                "SELECT id, seen_at FROM road_ids WHERE y = ? AND x = ?", cell(lat, lon)
-            ).fetchall()
+        try:
+            with self._lock:
+                rows = self._db.execute(
+                    "SELECT id, max(seen_at) FROM road_ids WHERE y = ? AND x = ? GROUP BY id",
+                    cell(lat, lon),
+                ).fetchall()
+        except sqlite3.Error as e:
+            print(f"ev-journal: road ids not read: {e!r}", file=sys.stderr)
+            return None
         if len(rows) != 1 or now_ms - rows[0][1] >= LINK_MS:
             return None
-        return rows[0][0]
+        return rows[0][0] or None
 
     def learn(self, seen: list[tuple[float, float, str | None]], now_ms: int) -> None:
         """Keep the ids Xweather gave for (lat, lon, id); id None: no road
-        data. The same point with a new id replaces its old link. Another
-        point of the cell with another id makes a place with two ids."""
+        data. Each point asked keeps its last id. A place has one id only when
+        all its points have the same."""
         try:
             with self._lock, self._db:
                 for lat, lon, fid in seen:
                     y, x = cell(lat, lon)
                     p = (round(lat, 5), round(lon, 5))
-                    if fid is None:  # a single link is wrong now; two ids stay two
-                        self._db.execute(
-                            "DELETE FROM road_ids WHERE y = ? AND x = ? AND 1 ="
-                            " (SELECT count(*) FROM road_ids WHERE y = ? AND x = ?)",
-                            (y, x, y, x),
-                        )
-                        continue
-                    self._db.execute(
-                        "DELETE FROM road_ids WHERE y = ? AND x = ? AND lat = ? AND lon = ?",
-                        (y, x, *p),
-                    )
                     self._db.execute(
                         "INSERT OR REPLACE INTO road_ids VALUES (?, ?, ?, ?, ?, ?)",
-                        (y, x, fid, *p, now_ms),
+                        (y, x, *p, fid or NO_DATA, now_ms),
                     )
         except sqlite3.Error as e:  # keep the answer already paid for
             print(f"ev-journal: road ids not saved: {e!r}", file=sys.stderr)
 
-    def timeline(self, kind: str, fid: str, now_ms: int) -> list:
-        """The forecast periods of this id, [] when none is fresh."""
-        at, periods = self._timelines.get((kind, fid), (0, []))
-        return periods if now_ms - at < TIMELINE_MS else []
+    def timeline(self, kind: str, fid: str, at_s: float, now_ms: int) -> list:
+        """The forecast periods of this id when a fresh timeline starts at or
+        before at_s, else []."""
+        asked, start_s, periods = self._timelines.get((kind, fid), (0, 0, []))
+        return periods if now_ms - asked < TIMELINE_MS and start_s <= at_s else []
 
-    def keep(self, kind: str, fid: str, periods: list, now_ms: int) -> None:
+    def keep(self, kind: str, fid: str, start_s: float, periods: list, now_ms: int) -> None:
+        """Keep the timeline asked from start_s on."""
         with self._lock:
-            old = self._timelines.get((kind, fid))
-            if old and old[0] == now_ms and len(old[1]) >= len(periods):
-                return  # several points of one call: the longest timeline wins
             fresh = {k: v for k, v in self._timelines.items() if now_ms - v[0] < TIMELINE_MS}
-            self._timelines = fresh | {(kind, fid): (now_ms, periods)}
+            old = fresh.get((kind, fid))
+            if old and old[1] <= start_s:
+                return  # a point with a later time must not cut the timeline
+            self._timelines = fresh | {(kind, fid): (now_ms, start_s, periods)}

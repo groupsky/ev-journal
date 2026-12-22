@@ -13,7 +13,10 @@ MIN, DAY = 60_000, 86_400_000
 
 class Xweather:
     """Answers with the id that id_at(lat) gives. YELLOW from 30 minutes
-    after NOW on, GREEN before. hours: the length of the timeline."""
+    after NOW on, GREEN before. The steps are 15 minutes for 2 hours from
+    now, then an hour. hours: the length of the timeline."""
+
+    now = NOW
 
     def __init__(self, id_at, quota=9000, hours=24):
         self.id_at, self.quota, self.hours, self.calls = id_at, quota, hours, []
@@ -28,14 +31,18 @@ class Xweather:
         feats = []
         for b in body:
             fid = self.id_at(float(b["p"].split(",")[0]))
-            start = NOW // 1000 + int(b["from"][1:].removesuffix("minutes")) * 60
+            now = self.now // 1000
+            start = now + int(b["from"][1:].removesuffix("minutes")) * 60
+            steps = list(range(now // 900 * 900, now + 7200, 900))
+            steps += range((now + 7200) // 3600 * 3600 + 3600, now + 86_400, 3600)
             periods = [
                 {
                     "timestamp": t,
                     "summaryIndex": int(t >= NOW // 1000 + 1800),
                     "roadSurface": {"condition": "ICE" if t >= NOW // 1000 + 3600 else "WET"},
                 }
-                for t in range(start, start + self.hours * 3600 + 1, 900)
+                for t in steps
+                if start <= t <= start + self.hours * 3600
             ]
             props = {"request": {"id": b["id"], "success": fid is not None}}
             props["response"] = [{"id": fid, "periods": periods}] if fid else None
@@ -51,6 +58,7 @@ class Xweather:
 
 
 def ask(x, ids, pts, now=NOW, **kw):
+    Xweather.now = now
     client = rc.Client(x, "made-up-id", "made-up-secret")
     return rc.at_points(pts, now, client, UTC, ids=ids, **kw)
 
@@ -61,15 +69,15 @@ def points(n=10, step_min=1, t0=NOW):
 
 
 def test_ten_points_of_a_known_id_make_one_paid_point():
-    ids, x, pts = RoadIds(), Xweather(lambda lat: "a"), points(step_min=5)
+    ids, x, pts = RoadIds(), Xweather(lambda lat: "a"), points(step_min=5, t0=NOW + 15 * MIN)
     ask(x, ids, pts)
     assert [len(c) for c in x.paid()] == [10]  # not known yet
-    later = NOW + 20 * MIN  # the timelines are old, the links are not
+    later = NOW + 15 * MIN  # the timelines are old, the links are not
     x.paid("detail")
     out = ask(x, ids, pts, now=later)
     assert x.paid() == [[0.1]]
-    # YELLOW from 30 minutes on: each point has the answer for its own time.
-    assert [p["level"] for p in out["points"]] == ["GREEN"] * 5 + ["YELLOW"] * 5
+    # Arrivals after 15, 20, 25 ... minutes; YELLOW from 30 on, in steps of 15.
+    assert [p["level"] for p in out["points"]] == ["GREEN"] * 2 + ["YELLOW"] * 8
     assert [p["at"] for p in out["points"]] == [rc._iso(t, UTC) for _a, _b, t in pts]
     assert {p["source"] for p in out["points"]} == {"road"}
 
@@ -112,6 +120,14 @@ def test_places_with_two_ids_are_always_asked():
     ask(x, ids, [one], now=NOW + 30 * DAY)  # time does not make it one id
     ask(x, ids, [one], now=NOW + 30 * DAY + MIN)
     assert x.paid() == [[0.1], [0.1]]
+
+
+def test_a_place_with_two_ids_stays_one():
+    ids, spots = RoadIds(), [(0.1, 0.2), (0.1001, 0.2), (0.1002, 0.2)]
+    for (lat, lon), fid in zip([*spots, spots[2]], "abba", strict=True):
+        ids.learn([(lat, lon, fid)], NOW)
+    ids.learn([(0.1, 0.2, None)], NOW)
+    assert [ids.link(*p, NOW) for p in spots] == [None] * 3
 
 
 def test_a_changed_id_replaces_the_old_link():
@@ -166,7 +182,7 @@ def test_detail_is_asked_once_per_id():
     pts = points(step_min=5, t0=NOW + 35 * MIN)  # all YELLOW; ICE from 60 minutes on
     out = ask(x, ids, pts)
     assert x.paid("detail") == [[0.1, 0.15]]
-    assert [p["what"] for p in out["points"]] == [["wet"]] * 5 + [["ice"]] * 5
+    assert [p["what"] for p in out["points"]] == [["wet"]] * 4 + [["ice"]] * 6
     ask(x, ids, pts, now=NOW + MIN)
     assert x.paid("detail") == []
 
@@ -186,10 +202,90 @@ def test_the_reserve_also_stops_the_second_call():
     ask(x, ids, pts)
     x.paid()
     names["id"], x.quota = "new", 1002
-    out = ask(x, ids, pts, now=NOW + 20 * MIN, reserve=1000, quota_left=1002)
+    out = ask(x, ids, pts, now=NOW + 15 * MIN, reserve=1000, quota_left=1002)
     assert x.paid() == [[0.1]] and out["quota_left"] == 1001
     assert out["skipped"] == "summary: quota"
     assert [p["source"] for p in out["points"]] == ["road", "estimate", "estimate"]
+
+
+def test_the_reserve_keeps_the_answers_already_known():
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+    ask(x, ids, points(2, t0=NOW + 35 * MIN))
+    x.paid()
+    pts = points(3, t0=NOW + 35 * MIN)
+    out = ask(x, ids, pts, now=NOW + MIN, reserve=1000, quota_left=1000)
+    assert x.paid() == [] and out["skipped"] == "summary: quota"
+    assert [p["level"] for p in out["points"]] == ["YELLOW", "YELLOW", "GREEN"]
+    assert [p["source"] for p in out["points"]] == ["road", "road", "estimate"]
+
+
+def test_a_failed_later_call_keeps_the_answers(capsys):
+    names = {"id": "a"}
+    ids, x, pts = RoadIds(), Xweather(lambda lat: names["id"]), points(3, t0=NOW + 35 * MIN)
+    ask(x, ids, pts)
+    names["id"], x.calls = "new", []
+
+    def flaky(url, body=None):
+        if x.calls and not url.startswith(rc.OPEN_METEO):
+            raise OSError("timeout")
+        return x(url, body)
+
+    out = ask(flaky, ids, pts, now=NOW + 20 * MIN)
+    assert out["skipped"] == "summary: failed; detail: failed"
+    assert [p["source"] for p in out["points"]] == ["road", "estimate", "estimate"]
+    assert out["points"][0]["level"] == "YELLOW" and out["quota_left"] is not None
+
+
+def test_a_timeline_is_not_used_before_its_start():
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+    ask(x, ids, points(2, t0=NOW + 45 * MIN))
+    x.paid()
+    out = ask(x, ids, points(2, t0=NOW + 16 * MIN))
+    assert x.paid() == [[0.1]] and {p["level"] for p in out["points"]} == {"GREEN"}
+
+
+def test_hours_ahead_one_point_still_answers_for_the_id():
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+    ask(x, ids, points())
+    x.paid()
+    ask(x, ids, points(t0=NOW + 185 * MIN), now=NOW + 20 * MIN)
+    assert x.paid() == [[0.1]]
+
+
+def test_a_changed_id_is_not_shared_from_another_point():
+    names = {0.1: "a", 0.11: "a", 0.12: "a"}
+    ids, x = RoadIds(), Xweather(lambda lat: names[lat])
+    ask(x, ids, points(2))
+    x.paid()
+    names[0.1] = names[0.11] = "b"
+    ask(x, ids, points(3), now=NOW + 20 * MIN)  # 0.12 is new and gives "a"
+    assert x.paid() == [[0.1, 0.12], [0.11]]
+
+
+def test_a_missing_quota_header_counts_the_cost():
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+    out = ask(lambda url, body=None: ({}, x(url, body)[1]), ids, points(), quota_left=5000)
+    assert out["quota_left"] == 4990
+
+
+def test_a_later_point_does_not_cut_the_timeline():
+    ids, x, pts = RoadIds(), Xweather(lambda lat: "a"), points(2)
+    ask(x, ids, pts)
+    ask(x, ids, [(0.15, 0.2, NOW + 300 * MIN)], now=NOW + MIN)
+    x.paid()
+    ask(x, ids, pts, now=NOW + 2 * MIN)
+    assert x.paid() == []
+
+
+def test_no_coordinates_in_an_estimate_error(capsys):
+    def flaky(url, body=None):
+        if url.startswith(rc.OPEN_METEO):
+            raise OSError(f"failed: {url}")
+        return Xweather(lambda lat: None)(url, body)
+
+    assert ask(flaky, RoadIds(), points(2))["skipped"] == "estimate"
+    err = capsys.readouterr().err
+    assert "latitude=***" in err and not any(t in err for t in ("0.1", "0.2"))
 
 
 def test_no_coordinates_in_the_logs(tmp_path, capsys):
@@ -197,8 +293,10 @@ def test_no_coordinates_in_the_logs(tmp_path, capsys):
     ask(Xweather(lambda lat: "a"), ids, points())
     ids._db.execute("DROP TABLE road_ids")
     ids.learn([(0.1, 0.2, "a")], NOW)  # a failed save does not stop the answer
+    assert ids.link(0.1, 0.2, NOW) is None
     err = capsys.readouterr().err
-    assert "road ids not saved" in err and "xweather-summary ok n=10" in err
+    assert "road ids not saved" in err and "road ids not read" in err
+    assert "xweather-summary ok n=10" in err
     assert not any(t in err for t in ("0.1", "0.2"))
 
 

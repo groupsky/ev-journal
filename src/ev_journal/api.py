@@ -317,7 +317,8 @@ class RoadCheck(BaseModel):
     skipped: str | None = Field(
         description="quota: no check, the quota is under the reserve; summary: quota: "
         "some points were not asked and have the estimate; detail: quota: "
-        "the surface details were not asked; estimate: the Open-Meteo call failed, "
+        "the surface details were not asked; summary: failed, detail: failed: "
+        "the same, because the call failed; estimate: the Open-Meteo call failed, "
         "the points without road data are left out. Several reasons are joined by '; '."
     )
     quota_left: int | None = Field(description="Xweather accesses left this period.")

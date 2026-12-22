@@ -7,6 +7,8 @@ that are not GREEN, by km from the start. No place or road names.
 """
 
 import json
+import math
+import re
 import sys
 import time
 import urllib.parse
@@ -99,7 +101,8 @@ class Client:
             left, ok = _quota(got), "ok"
             return got, data
         except Exception as e:
-            raise RuntimeError(self._clean(f"{type(e).__name__}: {e}")) from None
+            text = re.sub(r"(latitude|longitude)=[^&\s]*", r"\1=***", f"{type(e).__name__}: {e}")
+            raise RuntimeError(self._clean(text)) from None
         finally:
             ms = round((time.monotonic() - t0) * 1000)
             print(
@@ -155,13 +158,17 @@ def _nearest(periods: list, at_s: float, within_s: float = float("inf")) -> dict
 
 def _road_body(pts: list, times: list[float], now_ms: int) -> list[dict]:
     return [
-        {"p": f"{lat:.6f},{lon:.6f}", "id": str(i), "from": f"+{_mins(t, now_ms)}minutes"}
+        {"p": f"{lat:.6f},{lon:.6f}", "id": str(i), "from": f"+{_from(t, now_ms)}minutes"}
         for i, ((_km, lat, lon), t) in enumerate(zip(pts, times, strict=True))
     ]
 
 
-def _mins(t_ms: float, now_ms: int) -> int:
-    return max(0, round((t_ms - now_ms) / 60_000))
+def _from(t_ms: float, now_ms: int) -> int:
+    """Minutes from now to the forecast step at or before t_ms, so that the
+    timeline also fits the points soon after it. Xweather has a step every 15
+    minutes for the first 2 hours, then every hour."""
+    step = 900_000 if t_ms - now_ms <= 7_200_000 else 3_600_000
+    return max(0, math.floor((t_ms // step * step - now_ms) / 60_000))
 
 
 def _by_id(data: object) -> dict[str, dict]:
@@ -190,18 +197,21 @@ def _ask(
     known: dict[int, str | None],
     left: int | None,
     reserve: int,
-) -> tuple[dict[int, tuple[str | None, dict | None]], int | None, int]:
+) -> tuple[dict[int, tuple[str | None, dict | None]], int | None, str | None]:
     """Xweather at the points of known (index: forecast id, None: not known),
     one paid point per id (#80). A second call asks the points the first one
     did not answer: the id has changed, or its timeline does not reach the
-    point's time. Returns index: (id, period), the quota left, and the number
-    of the call the reserve stopped (0: none)."""
+    point's time. Returns index: (id, period), the quota left, and why points
+    are missing: "quota" (the reserve), "failed" or None. Only a failed first
+    summary call raises: later there are answers to keep."""
     got: dict[int, tuple[str | None, dict | None]] = {}
+    known = dict(known)
 
     def share() -> None:
         for i, fid in known.items():
             if i not in got and fid is not None:
-                p = _nearest(ids.timeline(path, fid, now_ms), times[i] / 1000, SHARE_S)
+                at_s = max(times[i], now_ms) / 1000  # no forecast for the past
+                p = _nearest(ids.timeline(path, fid, at_s, now_ms), at_s, SHARE_S)
                 if p:
                     got[i] = (fid, p)
 
@@ -216,24 +226,36 @@ def _ask(
     while ask:
         call += 1
         if left is not None and left - cost * len(ask) < reserve:
-            return got, left, call
+            return got, left, "quota"
         body = _road_body([pts[i] for i in ask], [times[i] for i in ask], now_ms)
-        headers, data = client.xweather(path, body, cost)
-        left = _quota(headers)
-        answers, seen = _by_id(data), []
+        try:
+            headers, data = client.xweather(path, body, cost)
+            quota = _quota(headers)
+            if quota is None and left is not None:
+                quota = left - cost * len(ask)
+            left = quota
+            answers, seen = _by_id(data), []
+        except RuntimeError as e:  # Client.get raises only this, without keys
+            if call == 1 and not path:
+                raise
+            print(f"ev-journal: road check call failed: {e}", file=sys.stderr)
+            return got, left, "failed"
         for k, i in enumerate(ask):
             feature = answers.get(str(k), {})
             fid, periods = _forecast(feature)
             got[i] = (fid, _nearest(periods, times[i] / 1000))
             if fid is not None:
-                ids.keep(path, fid, periods, now_ms)
+                start_s = now_ms / 1000 + _from(times[i], now_ms) * 60
+                ids.keep(path, fid, start_s, periods, now_ms)
+            if known[i] not in (None, fid):  # changed: ask all it stood for
+                known = {j: None if v == known[i] else v for j, v in known.items()}
             if feature and not _skipped(feature):
                 seen.append((pts[i][1], pts[i][2], fid))
         if not path:  # only the summary tells which id a place has
             ids.learn(seen, now_ms)
         share()
         ask = [i for i in known if i not in got]
-    return got, left, 0
+    return got, left, None
 
 
 def estimate(hourly: dict, at_s: float, rules: Rules) -> tuple[str, list[str]]:
@@ -337,10 +359,10 @@ def assess(
     ids = ids or RoadIds()
     known = {i: ids.link(p[1], p[2], now_ms) for i, p in enumerate(pts)}
     road, left, stopped = _ask(client, "", 1, ids, pts, times, now_ms, known, quota_left, reserve)
-    if stopped == 1:
+    if stopped and not road:
         out["skipped"] = "quota"
         return out
-    skipped = ["summary: quota"] if stopped else []
+    skipped = [f"summary: {stopped}"] if stopped else []
     levels: list[int | None] = [None] * n
     for i, (_fid, p) in road.items():
         levels[i] = None if p is None else int(p.get("summaryIndex", 0))
@@ -350,7 +372,7 @@ def assess(
         client, "/conditions", DETAIL_COST, ids, pts, times, now_ms, bad, left, reserve
     )
     if stopped:
-        skipped.append("detail: quota")
+        skipped.append(f"detail: {stopped}")
     for i, (_fid, p) in detail.items():
         cond = ((p or {}).get("roadSurface") or {}).get("condition")
         if cond:
