@@ -199,23 +199,26 @@ No check when no trip is likely or the trip has no usual way.
 - The proxy and scheduled check share each key's quota across restarts.
   Set one file path in each of `EVJ_XWEATHER_ID_FILE` and
   `EVJ_XWEATHER_SECRET_FILE` or use matching comma-separated lists.
-  The first pair that can cover a summary is tried first. On `maxhits`
-  or HTTP 429 the same request tries the next pair until one answers.
-  A rejected pair (401 or 403) is logged by number and skipped until restart.
+  The first pair that can pay for the call is tried first. On `maxhits`
+  the same request tries the next pair until one answers, and the used-up
+  pair waits for its reset. On the minute limit (`maxhits_min`) the request
+  also tries the next pair, but the pair is not marked as used up.
+  A rejected pair (401 or 403) is logged by number and skipped for an hour.
+  When every pair is rejected or at the minute limit, the call has failed.
 - `quota_left` is the balance for one key. The server reads
   `X-RateLimit-Remaining-Period` and forgets the balance at
   `X-RateLimit-Reset-Period` (or `X-RateLimit-Reset`). It accepts Unix
-  seconds, milliseconds or an ISO timestamp. Without a usable reset time
+  seconds, milliseconds, an ISO timestamp or an HTTP date (GMT). Without a usable reset time
   it retries after an hour so a low reading cannot block checks forever.
 - Summaries can spend the reserve. Detail is skipped (`"detail: quota"`)
-  if it would leave less than `EVJ_ROAD_RESERVE`. If no key can pay for
+  if it would leave less than `EVJ_ROAD_RESERVE` on all pairs together. If no key can pay for
   the summary, `skipped` is `"quota"`. Partial answers are kept and
   missing points get estimates (`"summary: quota"`).
 - Each key change logs one line and publishes a retained status on
   `homy/ioniq/road_quota`, for example `{"key":2,"status":"switched"}`.
   Keys are numbered from 1. Once per key per period, the same topic and
-  log report `running_low` if the average use since the first reading
-  would exhaust the balance before reset.
+  log report `running_low` if the average use since the first reading (at
+  least a day ago) would exhaust the balance before reset.
 - When an Xweather call fails, the answers already there are kept, and
   `skipped` has `"summary: failed"` (those points get the estimate) or
   `"detail: failed"` (no `what`). When the summary call fails and no point

@@ -385,8 +385,8 @@ def two_keys(tmp_path):
     )
 
 
-def reply(left):
-    headers = {"X-RateLimit-Reset-Period": str((NOW + DAY) // 1000)}
+def reply(left, days=1):
+    headers = {"X-RateLimit-Reset-Period": str((NOW + days * DAY) // 1000)}
     if left is None:
         return headers, {"error": {"code": "maxhits"}}
     headers["X-RateLimit-Remaining-Period"] = str(left)
@@ -444,16 +444,95 @@ def test_bad_key_is_skipped(tmp_path, status, capsys):
     assert KEY_ID not in log and SECRET not in log
 
 
-def test_warn_once_at_observed_rate(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(("step", "warnings"), [(DAY, 1), (3_600_000, 0)])
+def test_warn_once_at_observed_rate(tmp_path, monkeypatch, capsys, step, warnings):
     from ev_journal import __main__ as cli
     from ev_journal import mqtt
 
     s = keyed(tmp_path)
     sent = []
     monkeypatch.setattr(mqtt, "publish", lambda url, msg, topic: sent.append((topic, msg)))
-    fake = Fake([reply(500), reply(400), reply(300)])
+    fake = Fake([reply(500, 30), reply(400, 30), reply(300, 30)])
     for i in range(3):
         c = rc.Client(fake, KEY_ID, SECRET, quota=cli.road_keys(s, tmp_path / "quota.sqlite"))
-        rc.at_points([(0.1, 0.2, NOW)], NOW + i * 3600000, c, UTC)
-    assert sent == [(mqtt.ROAD_QUOTA_TOPIC, {"key": 1, "status": "running_low"})]
-    assert capsys.readouterr().err.count("key 1 running_low") == 1
+        rc.at_points([(0.1, 0.2, NOW)], NOW + i * step, c, UTC)
+    assert sent == [(mqtt.ROAD_QUOTA_TOPIC, {"key": 1, "status": "running_low"})] * warnings
+    assert capsys.readouterr().err.count("key 1 running_low") == warnings
+
+
+def test_all_keys_rejected_is_an_error_and_not_a_quota(tmp_path):
+    from urllib.error import HTTPError
+
+    asked = []
+
+    def fetch(url, body):
+        asked.append(url)
+        raise HTTPError(url, 401, SECRET, {}, None)
+
+    c = client(fetch)
+    for now, calls in ((NOW, 1), (NOW + 1, 1), (NOW + 3_600_000, 2)):  # again after an hour
+        with pytest.raises(RuntimeError, match="accepts no key"):
+            rc.at_points([(0.1, 0.2, now)], now, c, UTC)
+        assert len(asked) == calls
+
+
+@pytest.mark.parametrize(
+    ("headers", "body", "used_up"),
+    [
+        ({}, b'{"error": {"code": "maxhits_min"}}', False),
+        ({"X-RateLimit-Remaining-Period": "900"}, b"", False),
+        ({"X-RateLimit-Remaining-Period": "0"}, b"", True),
+        ({}, b'{"error": {"code": "maxhits"}}', True),
+    ],
+)
+def test_the_minute_limit_does_not_use_up_a_key(tmp_path, headers, body, used_up):
+    import io
+    from urllib.error import HTTPError
+
+    from ev_journal import __main__ as cli
+
+    def fetch(url, _body):
+        if KEY_ID in url:
+            raise HTTPError(url, 429, "", headers, io.BytesIO(body))
+        return reply(500)
+
+    c = rc.Client(fetch, KEY_ID, SECRET, quota=cli.road_keys(two_keys(tmp_path)))
+    assert rc.at_points([(0.1, 0.2, NOW)], NOW, c, UTC)["quota_left"] == 500
+    assert (c.quota.readings[0].left == 0) is used_up
+
+
+def test_the_reserve_counts_all_keys(tmp_path):
+    from ev_journal import __main__ as cli
+
+    q = cli.road_keys(two_keys(tmp_path))
+    q.readings[0].left, q.readings[1].left = 50, 2000
+    asked = []
+    call = lambda pair: asked.append(pair) or reply(45)  # noqa: E731
+    assert q.ask(call, NOW, 5, 1000)[1] and len(asked) == 1
+    q.readings[1].left = 900
+    assert q.ask(call, NOW, 5, 1000) == (45, None) and len(asked) == 1
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "1767225600",
+        "1767225600000",
+        "2026-01-01T00:00:00Z",
+        "2026-01-01 00:00:00",
+        "Thu, 01 Jan 2026 00:00:00 GMT",
+    ],
+)
+def test_reset_time_formats(value, monkeypatch):
+    import time
+
+    from ev_journal.roadquota import reset_time
+
+    monkeypatch.setenv("TZ", "Etc/GMT-3")
+    time.tzset()
+    try:
+        assert reset_time({"x-ratelimit-reset-period": value}) == 1767225600000
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert reset_time({"x-ratelimit-reset-period": "soon"}) is None

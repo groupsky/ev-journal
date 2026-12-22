@@ -109,14 +109,12 @@ class Client:
             return got, data
         except HTTPError as e:
             if api.startswith("xweather") and e.code in (401, 403, 429):
-                code = "maxhits" if e.code == 429 else e.code
-                return {k.lower(): v for k, v in (e.headers or {}).items()}, {
-                    "error": {"code": code}
-                }
+                got = {k.lower(): v for k, v in (e.headers or {}).items()}
+                return got, {"error": {"code": _limit(e, got) if e.code == 429 else e.code}}
             raise RuntimeError(f"HTTP error {e.code}") from None
         except Exception as e:
             if api.startswith("xweather"):
-                raise RuntimeError("Xweather request failed") from None
+                raise RuntimeError(f"Xweather request failed: {type(e).__name__}") from None
             text = re.sub(r"(latitude|longitude)=[^&\s]*", r"\1=***", f"{type(e).__name__}: {e}")
             raise RuntimeError(self._clean(text)) from None
         finally:
@@ -141,6 +139,17 @@ class Client:
         for s in self._keys:
             text = text.replace(s, "***").replace(urllib.parse.quote(s, safe=""), "***")
         return text
+
+
+def _limit(e: HTTPError, headers: dict) -> str:
+    """Which limit a 429 is about: "maxhits" (the period) or "maxhits_min"."""
+    try:
+        code = json.loads(e.read())["error"]["code"]
+    except Exception:  # no JSON: the headers tell
+        code = None
+    if code in ("maxhits", "maxhits_min"):
+        return code
+    return "maxhits_min" if remaining(headers) else "maxhits"
 
 
 def _forecast(feature: dict) -> tuple[str | None, list]:
@@ -190,12 +199,7 @@ def _by_id(data: object) -> dict[str, dict]:
     if not isinstance(feats, list):
         err = data.get("error") if isinstance(data, dict) else None
         # Only the code: the description may repeat the points.
-        code = (
-            "invalid_location"
-            if isinstance(err, dict) and err.get("code") == "invalid_location"
-            else "?"
-        )
-        raise RuntimeError(f"Xweather error: {code}")
+        raise RuntimeError(f"Xweather error: {err.get('code') if isinstance(err, dict) else '?'}")
     out = {}
     for k, f in enumerate(feats):
         fid = f.get("id") or ((f.get("properties") or {}).get("request") or {}).get("id")

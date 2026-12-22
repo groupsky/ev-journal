@@ -6,9 +6,12 @@ import sqlite3
 import sys
 import threading
 from dataclasses import asdict, dataclass
-from datetime import datetime
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 
 QUOTA_HEADER = "x-ratelimit-remaining-period"
+HOUR_MS = 3_600_000
+DAY_MS = 24 * HOUR_MS
 
 
 def remaining(headers):
@@ -26,10 +29,16 @@ def reset_time(headers):
         t = int(value)
         return t if t >= 10**12 else t * 1000
     except ValueError:
+        pass
+    for parse in (datetime.fromisoformat, parsedate_to_datetime):
         try:
-            return int(datetime.fromisoformat(value).timestamp() * 1000)
-        except (ValueError, OverflowError):
-            return None
+            t = parse(value)
+            if t.tzinfo is None:  # Xweather gives the time in GMT
+                t = t.replace(tzinfo=UTC)
+            return int(t.timestamp() * 1000)
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return None
 
 
 @dataclass
@@ -47,7 +56,7 @@ class Quota:
         self.notify = notify
         self.lock = threading.Lock()
         self.active = 0
-        self.invalid = set()
+        self.invalid = {}  # key index: skip it until (ms)
         self.readings = [Reading() for _ in pairs]
         self.db = None
         if path:
@@ -88,7 +97,7 @@ class Quota:
         if reset and reset > now:
             r.reset = reset
         if not r.reset:
-            r.reset = now + 3600000  # retry after an hour without a usable header
+            r.reset = now + HOUR_MS  # retry after an hour without a usable header
         left = remaining(headers)
         if exhausted:
             r.left = 0
@@ -98,7 +107,8 @@ class Quota:
             r.left -= cost
         if r.left is not None and r.initial is None:
             r.initial, r.start = r.left, now
-        if r.left and r.start is not None and now > r.start and not r.warned:
+        # A day of use at least: one check just before another says nothing about the rate.
+        if r.left and r.start is not None and now - r.start >= DAY_MS and not r.warned:
             # At the observed rate, will usage exceed the balance before reset?
             if (r.initial - r.left) * (r.reset - now) > r.left * (now - r.start):
                 r.warned = True
@@ -115,30 +125,38 @@ class Quota:
     def ask(self, call, now, cost, reserve):
         """Serialize selection and debit so two callers cannot spend the same balance."""
         with self.lock:
-            balance = 0
-            for i, pair in enumerate(self.pairs):
-                if i in self.invalid:
-                    continue
+            balance, busy = 0, False
+            usable = [i for i in range(len(self.pairs)) if self.invalid.get(i, 0) <= now]
+            for i in list(usable):
                 left = self.current(i, now).left
-                if left == 0:
-                    continue
-                if left is not None and left < cost and not reserve:
+                if left is not None and left < cost:
                     balance = max(balance, left)
                     continue
-                if left is not None and left - cost < reserve:
+                # The reserve counts all keys: a nearly empty first key must
+                # not stop the detail while the next key is full.
+                lefts = [self.current(k, now).left for k in usable]
+                if reserve and None not in lefts and sum(lefts) - cost < reserve:
                     return left, None
                 if self.active != i:
                     self.active = i
                     self.status(i, "switched")
-                headers, data = call(pair)
+                headers, data = call(self.pairs[i])
                 error = data.get("error") if isinstance(data, dict) else None
                 code = error.get("code") if isinstance(error, dict) else None
                 if code in (401, 403):
-                    self.invalid.add(i)
+                    self.invalid[i] = now + HOUR_MS
+                    usable.remove(i)
                     print(f"ev-journal: Xweather key {i + 1} rejected ({code})", file=sys.stderr)
+                    continue
+                if code == "maxhits_min":  # not used up: only too many calls this minute
+                    busy = True
                     continue
                 exhausted = code == "maxhits"
                 self.record(i, now, headers, cost, exhausted)
                 if not exhausted:
                     return self.readings[i].left, data
+            if busy:
+                raise RuntimeError("Xweather minute limit")
+            if not usable:
+                raise RuntimeError("Xweather accepts no key")
             return balance, None
