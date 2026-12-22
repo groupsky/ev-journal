@@ -202,18 +202,18 @@ def test_no_coordinates_in_the_logs(tmp_path, capsys):
     assert not any(t in err for t in ("0.1", "0.2"))
 
 
-def test_the_proxy_and_the_road_check_share_the_links(tmp_path):
+def test_the_proxy_and_the_road_check_share_the_links(tmp_path, monkeypatch):
     from ev_journal import __main__ as cli
     from ev_journal.settings import Settings
 
     s = Settings.from_env({"EVJ_DATA_DIR": str(tmp_path)})
-    now = int(datetime.now().timestamp() * 1000)
+    monkeypatch.setattr(cli.time, "time", lambda: NOW / 1000)
     state = {"road_quota": None, "road_ids": RoadIds()}
     x = Xweather(lambda lat: "a")
-    start = datetime.fromtimestamp(now / 1000, UTC).isoformat()
+    start = datetime.fromtimestamp(NOW / 1000, UTC).isoformat()
     trip = {"from": "a", "to": "b", "start": start, "end": start}
     trip["way"] = {"line": {"coordinates": [[0.2, 0.1], [0.2, 0.11]]}}
-    cli.road_check(s, state | {"road_trip": trip}, now, x)
+    cli.road_check(s, state | {"road_trip": trip}, NOW, x)
     assert [len(c) for c in x.paid()] == [2]
-    cli.proxy_road(s, state, [(0.1, 0.2, now)], x)
+    cli.proxy_road(s, state, [(0.1, 0.2, NOW)], x)
     assert x.paid() == []
