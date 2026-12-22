@@ -205,7 +205,7 @@ No check when no trip is likely or the trip has no usual way.
   the detail call is skipped (`skipped: "detail: quota"`) when it would go
   under it. The last value counts only in the same UTC month: the quota
   period is a month.
-- When a later Xweather call fails, the answers before it are kept, and
+- When an Xweather call fails, the answers already there are kept, and
   `skipped` has `"summary: failed"` (those points get the estimate) or
   `"detail: failed"` (no `what`).
 - When the Open-Meteo call fails, the road data is kept, the points without

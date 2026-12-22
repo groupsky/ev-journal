@@ -178,7 +178,8 @@ def _by_id(data: object) -> dict[str, dict]:
     feats = data.get("response") if isinstance(data, dict) else None
     if not isinstance(feats, list):
         err = data.get("error") if isinstance(data, dict) else None
-        raise RuntimeError(f"Xweather error: {err}")
+        # Only the code: the description may repeat the points.
+        raise RuntimeError(f"Xweather error: {err.get('code') if isinstance(err, dict) else '?'}")
     out = {}
     for k, f in enumerate(feats):
         fid = f.get("id") or ((f.get("properties") or {}).get("request") or {}).get("id")
@@ -202,8 +203,8 @@ def _ask(
     one paid point per id (#80). A second call asks the points the first one
     did not answer: the id has changed, or its timeline does not reach the
     point's time. Returns index: (id, period), the quota left, and why points
-    are missing: "quota" (the reserve), "failed" or None. Only a failed first
-    summary call raises: later there are answers to keep."""
+    are missing: "quota" (the reserve), "failed" or None. A failed summary
+    call raises only when there is no answer to keep."""
     got: dict[int, tuple[str | None, dict | None]] = {}
     known = dict(known)
 
@@ -222,9 +223,7 @@ def _ask(
         if i not in got and known[i] is not None:
             first.setdefault(known[i], i)
     ask = [i for i in known if i not in got and (known[i] is None or first[known[i]] == i)]
-    call = 0
-    while ask:
-        call += 1
+    while ask:  # at most two calls: the second asks each point for itself
         if left is not None and left - cost * len(ask) < reserve:
             return got, left, "quota"
         body = _road_body([pts[i] for i in ask], [times[i] for i in ask], now_ms)
@@ -236,7 +235,7 @@ def _ask(
             left = quota
             answers, seen = _by_id(data), []
         except RuntimeError as e:  # Client.get raises only this, without keys
-            if call == 1 and not path:
+            if not got and not path:
                 raise
             print(f"ev-journal: road check call failed: {e}", file=sys.stderr)
             return got, left, "failed"
@@ -248,7 +247,10 @@ def _ask(
                 start_s = now_ms / 1000 + _from(times[i], now_ms) * 60
                 ids.keep(path, fid, start_s, periods, now_ms)
             if known[i] not in (None, fid):  # changed: ask all it stood for
-                known = {j: None if v == known[i] else v for j, v in known.items()}
+                for j in [j for j, v in known.items() if v == known[i]]:
+                    known[j] = None
+                    if j not in ask:
+                        got.pop(j, None)
             if feature and not _skipped(feature):
                 seen.append((pts[i][1], pts[i][2], fid))
         if not path:  # only the summary tells which id a place has

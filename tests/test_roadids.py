@@ -3,6 +3,8 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+
 from ev_journal import roadcheck as rc
 from ev_journal.roadids import RoadIds
 
@@ -33,7 +35,7 @@ class Xweather:
             fid = self.id_at(float(b["p"].split(",")[0]))
             now = self.now // 1000
             start = now + int(b["from"][1:].removesuffix("minutes")) * 60
-            steps = list(range(now // 900 * 900, now + 7200, 900))
+            steps = list(range(now // 900 * 900, now + 7201, 900))
             steps += range((now + 7200) // 3600 * 3600 + 3600, now + 86_400, 3600)
             periods = [
                 {
@@ -262,6 +264,32 @@ def test_a_changed_id_is_not_shared_from_another_point():
     assert x.paid() == [[0.1, 0.12], [0.11]]
 
 
+def test_a_changed_id_drops_the_shared_answers():
+    names = {"id": "a"}
+    ids, x = RoadIds(), Xweather(lambda lat: names["id"])
+    ask(x, ids, points(2))
+    ask(x, ids, points(2, t0=NOW + 60 * MIN), now=NOW + 15 * MIN)  # from 60 minutes on
+    x.paid()
+    names["id"] = "b"
+    pts = [(0.1, 0.2, NOW + 20 * MIN), (0.11, 0.2, NOW + 61 * MIN)]
+    ask(x, ids, pts, now=NOW + 16 * MIN)
+    assert x.paid() == [[0.1], [0.11]]
+
+
+def test_a_failed_first_call_keeps_the_shared_answers():
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+    ask(x, ids, points(2))
+
+    def down(url, body=None):
+        if url.startswith(rc.OPEN_METEO):
+            return x(url, body)
+        raise OSError("timeout")
+
+    out = ask(down, ids, points(3), now=NOW + MIN)
+    assert out["skipped"] == "summary: failed"
+    assert [p["source"] for p in out["points"]] == ["road", "road", "estimate"]
+
+
 def test_a_missing_quota_header_counts_the_cost():
     ids, x = RoadIds(), Xweather(lambda lat: "a")
     out = ask(lambda url, body=None: ({}, x(url, body)[1]), ids, points(), quota_left=5000)
@@ -275,6 +303,13 @@ def test_a_later_point_does_not_cut_the_timeline():
     x.paid()
     ask(x, ids, pts, now=NOW + 2 * MIN)
     assert x.paid() == []
+
+
+def test_no_coordinates_in_an_xweather_error():
+    err = {"code": "invalid_location", "description": "bad point 0.1,0.2"}
+    with pytest.raises(RuntimeError) as e:
+        ask(lambda url, body=None: ({}, {"error": err}), RoadIds(), points(1))
+    assert "invalid_location" in str(e.value) and "0.1" not in str(e.value)
 
 
 def test_no_coordinates_in_an_estimate_error(capsys):

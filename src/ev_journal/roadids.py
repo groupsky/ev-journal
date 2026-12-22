@@ -59,7 +59,7 @@ class RoadIds:
             with self._lock, self._db:
                 for lat, lon, fid in seen:
                     y, x = cell(lat, lon)
-                    p = (round(lat, 5), round(lon, 5))
+                    p = (round(lat, 6), round(lon, 6))
                     self._db.execute(
                         "INSERT OR REPLACE INTO road_ids VALUES (?, ?, ?, ?, ?, ?)",
                         (y, x, *p, fid or NO_DATA, now_ms),
