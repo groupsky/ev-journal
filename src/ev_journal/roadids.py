@@ -15,8 +15,8 @@ CREATE TABLE IF NOT EXISTS road_ids (y INTEGER NOT NULL, x INTEGER NOT NULL,
   lat REAL NOT NULL, lon REAL NOT NULL, id TEXT NOT NULL, seen_at INTEGER NOT NULL,
   PRIMARY KEY (y, x, lat, lon));
 """
-NO_DATA = ""  # the id of a point without road data (#83)
-UNKNOWN = "?"  # the id of a point with an error or a forecast without id
+NO_DATA = "none"  # the id of a point without road data (#83)
+UNKNOWN = ""  # the id of a point with an error or a forecast without id
 CELL_DEG = 0.0009  # of latitude: about 100 m
 LINK_MS = 7 * 86_400_000  # ask again after this: a wrong link could hide ice
 TIMELINE_MS = 15 * 60_000
@@ -51,7 +51,7 @@ class RoadIds:
             return None
         if len(rows) != 1 or now_ms - rows[0][1] >= LINK_MS:
             return None
-        return rows[0][0]
+        return rows[0][0] or None
 
     def learn(self, seen: list[tuple[float, float, str | None]], now_ms: int) -> None:
         """Keep the ids Xweather gave for (lat, lon, id); id NO_DATA: no road
@@ -63,10 +63,9 @@ class RoadIds:
                 for lat, lon, fid in seen:
                     y, x = cell(lat, lon)
                     p = (round(lat, 6), round(lon, 6))
-                    row = (UNKNOWN, 0) if fid is None else (fid, now_ms)  # 0: too old to use
                     self._db.execute(
                         "INSERT OR REPLACE INTO road_ids VALUES (?, ?, ?, ?, ?, ?)",
-                        (y, x, *p, *row),
+                        (y, x, *p, fid or UNKNOWN, now_ms),
                     )
         except sqlite3.Error as e:  # keep the answer already paid for
             print(f"ev-journal: road ids not saved: {e!r}", file=sys.stderr)

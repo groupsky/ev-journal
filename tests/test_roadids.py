@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ev_journal import roadcheck as rc
-from ev_journal.roadids import NO_DATA, RoadIds
+from ev_journal.roadids import NO_DATA, RoadIds, cell
 
 UTC = ZoneInfo("UTC")
 NOW = 1_800_000_000_000  # ms
@@ -256,6 +256,12 @@ def test_an_unknown_point_keeps_its_place_asked():
     assert ids.link(0.1, 0.2, NOW) is None
     ids.learn([(0.1, 0.2, NO_DATA)], NOW)
     assert ids.link(0.1, 0.2, NOW) == NO_DATA
+
+
+def test_a_place_saved_before_83_is_asked():
+    ids = RoadIds()  # "" was saved for no data, but also for any error
+    ids._db.execute("INSERT INTO road_ids VALUES (?, ?, 0.1, 0.2, '', ?)", (*cell(0.1, 0.2), NOW))
+    assert ids.link(0.1, 0.2, NOW + MIN) is None
 
 
 @pytest.mark.parametrize("case", ["error", "no id", "no periods"])
