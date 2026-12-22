@@ -167,11 +167,11 @@ def _forecast(feature: dict) -> tuple[str | None, list]:
 
 
 def _no_data(feature: dict) -> bool:
-    """Xweather says there is no road data here. False on any other error:
-    that may pass, so it is not remembered."""
+    """Xweather says there is no road data here. False on any other error or
+    an empty timeline: that may pass, so it is not remembered."""
     req = (feature.get("properties") or {}).get("request") or {}
     code = (req.get("error") or {}).get("code")
-    return not _forecast(feature)[1] and code in (None, "warn_no_data")
+    return not _forecast(feature)[1] and code == "warn_no_data"
 
 
 def _skipped(feature: dict) -> bool:

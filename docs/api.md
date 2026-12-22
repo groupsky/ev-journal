@@ -196,8 +196,10 @@ No check when no trip is likely or the trip has no usual way.
   restart. It gets the estimate, which needs no quota and counts
   as an answer when an Xweather call fails or cannot be paid. After 7 days it is
   asked again, because data sometimes appears. Only this place (the 100 m
-  cell) is remembered: other places on the same road are still asked. Other
-  errors are not remembered.
+  cell) is remembered: other places on the same road are still asked. Only
+  the answer `warn_no_data` is remembered. After another error or a forecast
+  without an `id`, the place is asked each time until the point has a clear
+  answer.
 - Where Xweather has no road data, a free Open-Meteo estimate with the
   `EVJ_ROAD_*` rules of the README: ice from the air temperature,
   precipitation and dew point; fog from the visibility. The car app uses the

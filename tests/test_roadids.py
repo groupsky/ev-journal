@@ -249,20 +249,30 @@ def test_a_known_place_with_an_error_asks_no_more_for_the_others():
     assert x.paid() == [[0.1, 0.11]]
 
 
-@pytest.mark.parametrize("error", [True, False])
-def test_only_no_data_is_remembered(error):
-    """Not another error, and not a forecast without an id."""
+def test_an_unknown_point_keeps_its_place_asked():
+    """A forecast without an id must not be hidden by an empty point near it."""
+    ids = RoadIds()
+    ids.learn([(0.1, 0.2, None), (0.1001, 0.2, NO_DATA)], NOW)
+    assert ids.link(0.1, 0.2, NOW) is None
+    ids.learn([(0.1, 0.2, NO_DATA)], NOW)
+    assert ids.link(0.1, 0.2, NOW) == NO_DATA
+
+
+@pytest.mark.parametrize("case", ["error", "no id", "no periods"])
+def test_only_no_data_is_remembered(case):
     ids, x = RoadIds(), Xweather(lambda lat: "a")
 
     def odd(url, body=None):
         headers, data = x(url, body)
         if not url.startswith(rc.OPEN_METEO):
             props = data["response"][0]["properties"]
-            if error:
+            if case == "error":
                 props["request"] |= {"success": False, "error": {"code": "internal_error"}}
                 props["response"] = None
-            else:
+            elif case == "no id":
                 del props["response"][0]["id"]
+            else:
+                props["response"][0]["periods"] = []
         return headers, data
 
     for k in range(2):
