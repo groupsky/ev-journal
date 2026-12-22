@@ -315,7 +315,7 @@ class RoadCheck(BaseModel):
     estimate_points: int = Field(description="Points with the Open-Meteo estimate.")
     items: list[RoadItem] = Field(description="The points that are not GREEN, by km.")
     skipped: str | None = Field(
-        description="quota: no check, the quota is under the reserve; summary: quota: "
+        description="quota: no check, no key can pay for the summary; summary: quota: "
         "some points were not asked and have the estimate; detail: quota: "
         "the surface details were not asked; summary: failed, detail: failed: "
         "the same, because the call failed; estimate: the Open-Meteo call failed, "

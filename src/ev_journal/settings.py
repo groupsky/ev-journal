@@ -54,6 +54,7 @@ class Settings:
     tyre_swap_days: int = 7
     xweather_id: str | None = field(default=None, repr=False)  # (#55)
     xweather_secret: str | None = field(default=None, repr=False)
+    xweather_extra: tuple = field(default=(), repr=False)
     road_lead_min: int = 45
     road_reserve: int = 1000
     road_kmh: float = 50.0
@@ -66,6 +67,14 @@ class Settings:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "Settings":
         e = os.environ if env is None else env
+        ids = e.get("EVJ_XWEATHER_ID_FILE", "").split(",")
+        secrets = e.get("EVJ_XWEATHER_SECRET_FILE", "").split(",")
+        pairs = [
+            (_read_file(a.strip()), _read_file(b.strip()))
+            for a, b in zip(ids, secrets, strict=True)
+        ]
+        if len(pairs) > 1 and any(not a or not b for a, b in pairs):
+            raise ValueError("Incomplete Xweather pair")
         return cls(
             influx_url=e.get("EVJ_INFLUX_URL", "http://influxdb:8086"),
             influx_db=e.get("EVJ_INFLUX_DB", "homy"),
@@ -100,8 +109,9 @@ class Settings:
             tyre_max_age_years=float(e.get("EVJ_TYRE_MAX_AGE_YEARS", "6")),
             tyre_swap_c=float(e.get("EVJ_TYRE_SWAP_C", "7")),
             tyre_swap_days=_positive(e, "EVJ_TYRE_SWAP_DAYS", "7"),
-            xweather_id=_read_file(e.get("EVJ_XWEATHER_ID_FILE")),
-            xweather_secret=_read_file(e.get("EVJ_XWEATHER_SECRET_FILE")),
+            xweather_id=pairs[0][0],
+            xweather_secret=pairs[0][1],
+            xweather_extra=tuple(pairs[1:]),
             road_lead_min=_positive(e, "EVJ_ROAD_LEAD_MIN", "45"),
             road_reserve=int(e.get("EVJ_ROAD_RESERVE", "1000")),
             road_kmh=float(e.get("EVJ_ROAD_KMH", "50")),

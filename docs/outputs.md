@@ -270,6 +270,12 @@ Topic `homy/ioniq/road_check`, **retained**, QoS 1. The JSON of
 `GET /road-check` ([api.md](api.md#road-check)), published after each road
 check before a likely trip.
 
+### Road quota
+
+Topic `homy/ioniq/road_quota`, **retained**, QoS 1. The last change of the
+Xweather keys, for example `{"key": 2, "status": "switched"}`. `status` is
+`switched`, `running_low` or `used_up` ([api.md](api.md#road-check)).
+
 ## Places seed
 
 `EVJ_PLACES_FILE` points to a JSON list outside the repo. It is imported once

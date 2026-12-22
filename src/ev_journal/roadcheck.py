@@ -14,16 +14,17 @@ import time
 import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime
+from urllib.error import HTTPError
 
 from ev_journal.geo import dist_m
 from ev_journal.roadids import RoadIds
+from ev_journal.roadquota import Quota, remaining
 
 XWEATHER = "https://data.api.xweather.com/roadweather"
 OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 LEVELS = ("GREEN", "YELLOW", "RED")
 STEP_M = 1000.0  # one point per km along the way
 MINDIST = "100m"  # always sent: Xweather skips points closer than 1 km by default
-QUOTA_HEADER = "x-ratelimit-remaining-period"
 DETAIL_COST = 5  # roadweather/conditions costs 5 accesses per point
 SHARE_S = 30 * 60  # a shared timeline counts for a point this near one of its periods
 METEO_BATCH = 50  # points per Open-Meteo call
@@ -40,6 +41,9 @@ class Rules:
     precip_hours: int = 6
     fog_yellow_m: float = 1000.0  # visibility under this
     fog_red_m: float = 200.0
+
+
+DEFAULT_RULES = Rules()
 
 
 def due_at(trip: dict, lead_min: int) -> int | None:
@@ -78,9 +82,12 @@ class Client:
     writes one log line: API, size, cost, quota left and time; never the
     URL or the body, so no coordinates and no keys (#70)."""
 
-    def __init__(self, fetch, client_id: str | None, secret: str | None, *more_keys: str):
-        self._fetch, self._id, self._secret = fetch, client_id, secret
-        self._keys = [k for k in (secret, client_id, *more_keys) if k]
+    def __init__(
+        self, fetch, client_id: str | None, secret: str | None, *more_keys: str, quota=None
+    ):
+        self._fetch = fetch
+        self.quota = quota or Quota([(client_id, secret)])
+        self._keys = [k for k in (*more_keys, *(v for pair in self.quota.pairs for v in pair)) if k]
 
     def get(
         self,
@@ -98,9 +105,16 @@ class Client:
             else:
                 got, data = self._fetch(url, body)
             got = {k.lower(): v for k, v in got.items()}
-            left, ok = _quota(got), "ok"
+            left, ok = remaining(got), "ok"
             return got, data
+        except HTTPError as e:
+            if api.startswith("xweather") and e.code in (401, 403, 429):
+                got = {k.lower(): v for k, v in (e.headers or {}).items()}
+                return got, {"error": {"code": _limit(e, got) if e.code == 429 else e.code}}
+            raise RuntimeError(f"HTTP error {e.code}") from None
         except Exception as e:
+            if api.startswith("xweather"):
+                raise RuntimeError(f"Xweather request failed: {type(e).__name__}") from None
             text = re.sub(r"(latitude|longitude)=[^&\s]*", r"\1=***", f"{type(e).__name__}: {e}")
             raise RuntimeError(self._clean(text)) from None
         finally:
@@ -111,12 +125,15 @@ class Client:
                 file=sys.stderr,
             )
 
-    def xweather(self, path: str, body: list, cost: int = 1) -> tuple[dict, object]:
-        q = urllib.parse.urlencode(
-            {"client_id": self._id, "client_secret": self._secret, "mindist": MINDIST}
-        )
-        api = "xweather" + (path.replace("/", "-") or "-summary")
-        return self.get(f"{XWEATHER}{path}/route?{q}", body, api, len(body), cost * len(body))
+    def xweather(self, path, body, cost, now, reserve):
+        def call(pair):
+            q = urllib.parse.urlencode(
+                {"client_id": pair[0], "client_secret": pair[1], "mindist": MINDIST}
+            )
+            api = "xweather" + (path.replace("/", "-") or "-summary")
+            return self.get(f"{XWEATHER}{path}/route?{q}", body, api, len(body), cost * len(body))
+
+        return self.quota.ask(call, now, cost * len(body), reserve)
 
     def _clean(self, text: str) -> str:
         for s in self._keys:
@@ -124,12 +141,15 @@ class Client:
         return text
 
 
-def _quota(headers: dict) -> int | None:
-    v = headers.get(QUOTA_HEADER)
+def _limit(e: HTTPError, headers: dict) -> str:
+    """Which limit a 429 is about: "maxhits" (the period) or "maxhits_min"."""
     try:
-        return int(v) if v is not None else None
-    except ValueError:
-        return None
+        code = json.loads(e.read())["error"]["code"]
+    except Exception:  # no JSON: the headers tell
+        code = None
+    if code in ("maxhits", "maxhits_min"):
+        return code
+    return "maxhits_min" if remaining(headers) else "maxhits"
 
 
 def _forecast(feature: dict) -> tuple[str | None, list]:
@@ -224,15 +244,11 @@ def _ask(
             first.setdefault(known[i], i)
     ask = [i for i in known if i not in got and (known[i] is None or first[known[i]] == i)]
     while ask:  # a point is asked at most once, so this ends (mostly after 1 or 2 calls)
-        if left is not None and left - cost * len(ask) < reserve:
-            return got, left, "quota"
         body = _road_body([pts[i] for i in ask], [times[i] for i in ask], now_ms)
         try:
-            headers, data = client.xweather(path, body, cost)
-            quota = _quota(headers)
-            if quota is None and left is not None:
-                quota = left - cost * len(ask)
-            left = quota
+            left, data = client.xweather(path, body, cost, now_ms, reserve)
+            if data is None:
+                return got, left, "quota"
             answers, seen = _by_id(data), []
         except RuntimeError as e:  # Client.get raises only this, without keys
             if not got and not path:
@@ -341,15 +357,20 @@ def assess(
     client: Client,
     reserve: int = 1000,
     quota_left: int | None = None,
-    rules: Rules = Rules(),
+    rules: Rules = DEFAULT_RULES,
     ids: RoadIds | None = None,
 ) -> dict:
     """Road weather at points (km, lat, lon) at times (ms): Xweather summary
     first, detail only where not GREEN, the Open-Meteo estimate where there
     is no road data. ids knows which points share a forecast. Below reserve
-    no call is made. Returns per point the
+    only the summary is asked. Returns per point the
     level index (None: unknown), what and source, with quota_left and
     skipped."""
+    with client.quota.lock:
+        reading = client.quota.current(client.quota.active, now_ms)
+        if quota_left is not None:
+            reading.left = quota_left
+        quota_left = reading.left
     n = len(pts)
     out = {
         "levels": [None] * n,
@@ -360,8 +381,9 @@ def assess(
     }
     ids = ids or RoadIds()
     known = {i: ids.link(p[1], p[2], now_ms) for i, p in enumerate(pts)}
-    road, left, stopped = _ask(client, "", 1, ids, pts, times, now_ms, known, quota_left, reserve)
+    road, left, stopped = _ask(client, "", 1, ids, pts, times, now_ms, known, quota_left, 0)
     if stopped and not road:
+        out["quota_left"] = left
         out["skipped"] = "quota"
         return out
     skipped = [f"summary: {stopped}"] if stopped else []
@@ -409,12 +431,12 @@ def check(
     kmh: float = 50.0,
     reserve: int = 1000,
     quota_left: int | None = None,
-    rules: Rules = Rules(),
+    rules: Rules = DEFAULT_RULES,
     ids: RoadIds | None = None,
 ) -> dict:
     """Road weather along a usual way (GeoJSON coordinates) for a start at
     start_ms, at kmh. quota_left is the last known Xweather quota; below
-    reserve the check is skipped. Returns the result with the new
+    reserve the detail is skipped. Returns the result with the new
     quota_left."""
     pts = points_along(coords)
     times = [start_ms + km / kmh * 3_600_000 for km, _a, _b in pts]
@@ -454,7 +476,7 @@ def at_points(
     tz,
     reserve: int = 1000,
     quota_left: int | None = None,
-    rules: Rules = Rules(),
+    rules: Rules = DEFAULT_RULES,
     ids: RoadIds | None = None,
 ) -> dict:
     """The road check for points the car sends: (lat, lon, at ms). One

@@ -198,24 +198,24 @@ def test_a_point_outside_the_timeline_is_asked_itself():
     assert x.paid() == [[0.1], [0.12]]
 
 
-def test_the_reserve_also_stops_the_second_call():
+def test_insufficient_quota_also_stops_the_second_call():
     names = {"id": "a"}
     ids, x, pts = RoadIds(), Xweather(lambda lat: names["id"]), points(3)
     ask(x, ids, pts)
     x.paid()
-    names["id"], x.quota = "new", 1002
-    out = ask(x, ids, pts, now=NOW + 15 * MIN, reserve=1000, quota_left=1002)
-    assert x.paid() == [[0.1]] and out["quota_left"] == 1001
+    names["id"], x.quota = "new", 2
+    out = ask(x, ids, pts, now=NOW + 15 * MIN, reserve=1000, quota_left=2)
+    assert x.paid() == [[0.1]] and out["quota_left"] == 1
     assert out["skipped"] == "summary: quota"
     assert [p["source"] for p in out["points"]] == ["road", "estimate", "estimate"]
 
 
-def test_the_reserve_keeps_the_answers_already_known():
+def test_insufficient_quota_keeps_the_answers_already_known():
     ids, x = RoadIds(), Xweather(lambda lat: "a")
     ask(x, ids, points(2, t0=NOW + 35 * MIN))
     x.paid()
     pts = points(3, t0=NOW + 35 * MIN)
-    out = ask(x, ids, pts, now=NOW + MIN, reserve=1000, quota_left=1000)
+    out = ask(x, ids, pts, now=NOW + MIN, reserve=1000, quota_left=0)
     assert x.paid() == [] and out["skipped"] == "summary: quota"
     assert [p["level"] for p in out["points"]] == ["YELLOW", "YELLOW", "GREEN"]
     assert [p["source"] for p in out["points"]] == ["road", "road", "estimate"]
