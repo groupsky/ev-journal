@@ -88,7 +88,7 @@ def test_road_proxy_shares_the_quota(tmp_path, data_dir):
     assert r.json()["points"] == [
         {"level": "GREEN", "what": [], "at": "2027-01-15T08:00+00:00", "source": "road"}
     ]
-    assert r.json()["quota_left"] == 7000 and state["road_quota"][0] == 7000
+    assert r.json()["quota_left"] == 7000 and state["road_quota"].readings[0].left == 7000
     assert fake.calls[0][1][0]["p"] == "0.100000,0.200000"
 
 

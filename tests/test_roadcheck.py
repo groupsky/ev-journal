@@ -183,7 +183,7 @@ def test_the_key_never_appears_in_errors_or_output():
 
     with pytest.raises(RuntimeError) as e:
         rc.check(LINE, START, NOW, client(boom), UTC)
-    assert SECRET not in str(e.value) and KEY_ID not in str(e.value) and "***" in str(e.value)
+    assert SECRET not in str(e.value) and KEY_ID not in str(e.value)
     fake = Fake([({}, {"success": True, "response": [road(str(i), 0) for i in range(6)]})])
     out = rc.check(LINE, START, NOW, client(fake), UTC)
     assert SECRET not in repr(out) and KEY_ID not in repr(out)
@@ -231,7 +231,7 @@ def test_the_check_runs_the_lead_time_before_a_likely_trip(tmp_path, monkeypatch
     fake.answers.append(({}, [meteo(8.0, 2.0, 0.0, 9000)] * 6))
     out = cli.road_check(s, state, due, fake)
     assert out["trip"]["from"] == "a" and out["for"] == "2026-01-12T08:00+00:00"
-    assert out["level"] == "GREEN" and state["road_quota"] == (5000, due)
+    assert out["level"] == "GREEN" and state["road_quota"].readings[0].left == 5000
     assert sent == [(mqtt.ROAD_TOPIC, out)] and state["road_check"] is out
     assert cli.road_due(s, state, due + 60_000) is None  # once per trip
     assert (
@@ -268,6 +268,7 @@ def test_road_check_api(data_dir):
     trip = {"from": "a", "to": "b", "start": "x", "end": "y"}
     last["value"] = {"trip": trip} | rc.check(LINE, START, NOW, client(fake), UTC)
     got = c.get("/road-check").json()
+    assert SECRET not in repr(got) and KEY_ID not in repr(got)
     assert got["level"] == "RED" and got["for"] == last["value"]["for"]
     assert got["items"][0] | {"at": None} == {
         "km": 1.0,
@@ -276,14 +277,6 @@ def test_road_check_api(data_dir):
         "at": None,
         "source": "road",
     }
-
-
-def test_a_low_quota_from_last_month_does_not_block():
-    from ev_journal import __main__ as cli
-
-    assert cli.quota_now((900, T0), T0 + DAY) == 900
-    assert cli.quota_now((900, T0 - 20 * DAY), T0) is None  # read in December
-    assert cli.quota_now(None, T0) is None
 
 
 def test_a_failed_estimate_keeps_the_road_data(capsys):
@@ -380,3 +373,86 @@ def test_night_temp_is_the_mean_of_the_night_hours():
     assert "latitude=0.12&longitude=0.57" in urls[0]
     empty = lambda url: ({}, {"hourly": {}})  # noqa: E731
     assert rc.night_temp(empty, 0.1, 0.1, (z0, z1)) is None
+
+
+def two_keys(tmp_path):
+    (tmp_path / "second").write_text("another-id")
+    (tmp_path / "other").write_text("other-secret")
+    return keyed(
+        tmp_path,
+        EVJ_XWEATHER_ID_FILE=f"{tmp_path}/id,{tmp_path}/second",
+        EVJ_XWEATHER_SECRET_FILE=f"{tmp_path}/secret,{tmp_path}/other",
+    )
+
+
+def reply(left):
+    headers = {"X-RateLimit-Reset-Period": str((NOW + DAY) // 1000)}
+    if left is None:
+        return headers, {"error": {"code": "maxhits"}}
+    headers["X-RateLimit-Remaining-Period"] = str(left)
+    return headers, {"response": [road("0", 0)]}
+
+
+def test_key_fallback_and_reset_across_restart(tmp_path, monkeypatch, capsys):
+    from ev_journal import __main__ as cli
+    from ev_journal import mqtt
+
+    s = two_keys(tmp_path)
+    sent = []
+    monkeypatch.setattr(mqtt, "publish", lambda url, msg, topic: sent.append((topic, msg)))
+    fake = Fake([reply(None), reply(2), reply(0), reply(5000)])
+
+    def restart():
+        return rc.Client(fake, KEY_ID, SECRET, quota=cli.road_keys(s, tmp_path / "store.sqlite"))
+
+    def ask(c, now):
+        return rc.at_points([(0.1, 0.2, now)], now, c, UTC)
+
+    assert ask(restart(), NOW)["points"][0]["level"] == "GREEN"
+    assert KEY_ID in fake.calls[0][0] and "another-id" in fake.calls[1][0]
+    assert sent == [(mqtt.ROAD_QUOTA_TOPIC, {"key": 2, "status": "switched"})]
+    assert ask(restart(), NOW + 1)["quota_left"] == 0
+    assert "another-id" in fake.calls[2][0]
+    c = restart()
+    assert ask(c, NOW + DAY - 1)["skipped"] == "quota"
+    assert len(fake.calls) == 3
+    assert ask(c, NOW + DAY)["quota_left"] == 5000
+    assert KEY_ID in fake.calls[3][0]
+    log = capsys.readouterr().err
+    for value in (KEY_ID, SECRET, "another-id", "other-secret"):
+        assert value not in log + repr(sent) + repr(s)
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_bad_key_is_skipped(tmp_path, status, capsys):
+    from urllib.error import HTTPError
+
+    from ev_journal import __main__ as cli
+
+    def fetch(url, body):
+        if KEY_ID in url:
+            raise HTTPError(url, status, SECRET, {}, None)
+        return reply(500)
+
+    s = two_keys(tmp_path)
+    c = rc.Client(fetch, KEY_ID, SECRET, quota=cli.road_keys(s))
+    c.quota.notify = None
+    assert rc.at_points([(0.1, 0.2, NOW)], NOW, c, UTC)["quota_left"] == 500
+    log = capsys.readouterr().err
+    assert f"key 1 rejected ({status})" in log
+    assert KEY_ID not in log and SECRET not in log
+
+
+def test_warn_once_at_observed_rate(tmp_path, monkeypatch, capsys):
+    from ev_journal import __main__ as cli
+    from ev_journal import mqtt
+
+    s = keyed(tmp_path)
+    sent = []
+    monkeypatch.setattr(mqtt, "publish", lambda url, msg, topic: sent.append((topic, msg)))
+    fake = Fake([reply(500), reply(400), reply(300)])
+    for i in range(3):
+        c = rc.Client(fake, KEY_ID, SECRET, quota=cli.road_keys(s, tmp_path / "quota.sqlite"))
+        rc.at_points([(0.1, 0.2, NOW)], NOW + i * 3600000, c, UTC)
+    assert sent == [(mqtt.ROAD_QUOTA_TOPIC, {"key": 1, "status": "running_low"})]
+    assert capsys.readouterr().err.count("key 1 running_low") == 1

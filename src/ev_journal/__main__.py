@@ -21,7 +21,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -41,6 +41,7 @@ from ev_journal import (
     reminders,
     roadcheck,
     roadids,
+    roadquota,
     source,
     track,
     tyres,
@@ -516,18 +517,22 @@ def road_due(s: Settings, state: dict, now: int) -> int | None:
     return roadcheck.due_at(trip, s.road_lead_min)
 
 
-def quota_now(last: tuple[int, int] | None, now: int) -> int | None:
-    """The last Xweather quota (left, read at ms), if read in this UTC
-    month: the quota period is a month, so an older reading must not block
-    the check."""
-    if last is None:
-        return None
-    left, at = last
+def road_keys(s, path=None):
+    from ev_journal import mqtt
 
-    def month(ms: int) -> str:
-        return datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m")
+    def notify(msg):
+        if s.mqtt_url:
+            mqtt.publish(s.mqtt_url, msg, mqtt.ROAD_QUOTA_TOPIC)
 
-    return left if month(at) == month(now) else None
+    return roadquota.Quota([(s.xweather_id, s.xweather_secret), *s.xweather_extra], path, notify)
+
+
+def road_client(s, state, fetch):
+    if state.get("road_quota") is None:
+        state["road_quota"] = road_keys(s)
+    return roadcheck.Client(
+        fetch, s.xweather_id, s.xweather_secret, s.routes_key, quota=state["road_quota"]
+    )
 
 
 def road_check(s: Settings, state: dict, now: int, fetch=roadcheck.urllib_fetch) -> dict:
@@ -541,16 +546,14 @@ def road_check(s: Settings, state: dict, now: int, fetch=roadcheck.urllib_fetch)
         trip["way"]["line"]["coordinates"],
         int(datetime.fromisoformat(trip["start"]).timestamp() * 1000),
         now,
-        roadcheck.Client(fetch, s.xweather_id, s.xweather_secret),
+        road_client(s, state, fetch),
         ZoneInfo(s.tz),
         s.road_kmh,
         s.road_reserve,
-        quota_now(state["road_quota"], now),
+        None,
         s.road_rules,
         state.get("road_ids"),
     )
-    if out["quota_left"] is not None and out["skipped"] != "quota":
-        state["road_quota"] = (out["quota_left"], now)
     out = {"trip": {k: trip[k] for k in ("from", "to", "start", "end")}} | out
     state["road_check"] = out
     if s.mqtt_url:
@@ -565,15 +568,13 @@ def proxy_road(s: Settings, state: dict, points: list, fetch=roadcheck.urllib_fe
     out = roadcheck.at_points(
         points,
         now,
-        roadcheck.Client(fetch, s.xweather_id, s.xweather_secret, s.routes_key),
+        road_client(s, state, fetch),
         ZoneInfo(s.tz),
         s.road_reserve,
-        quota_now(state["road_quota"], now),
+        None,
         s.road_rules,
         state.get("road_ids"),
     )
-    if out["quota_left"] is not None and out["skipped"] != "quota":
-        state["road_quota"] = (out["quota_left"], now)
     return out
 
 
@@ -895,6 +896,7 @@ def main() -> None:
         }
         if s.xweather_id and s.xweather_secret:
             s.data_dir.mkdir(parents=True, exist_ok=True)
+            state["road_quota"] = road_keys(s, places.store_path(s.data_dir))
             state["road_ids"] = roadids.RoadIds(places.store_path(s.data_dir))
         if s.api_token:
             serve_api(s, state)

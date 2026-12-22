@@ -10,6 +10,7 @@ TOPIC = "homy/ioniq/journeys"
 NOTICE_TOPIC = "homy/ioniq/notice"
 HOME_TOPIC = "homy/ioniq/home"
 ROAD_TOPIC = "homy/ioniq/road_check"
+ROAD_QUOTA_TOPIC = "homy/ioniq/road_quota"
 
 
 def publish(url: str, payload: dict, topic: str = TOPIC, retain: bool = True) -> None:
