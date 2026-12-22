@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from ev_journal import roadcheck as rc
-from ev_journal.roadids import RoadIds
+from ev_journal.roadids import NO_DATA, RoadIds, cell
 
 UTC = ZoneInfo("UTC")
 NOW = 1_800_000_000_000  # ms
@@ -47,6 +47,8 @@ class Xweather:
                 if start <= t <= start + self.hours * 3600
             ]
             props = {"request": {"id": b["id"], "success": fid is not None}}
+            if fid is None:
+                props["request"]["error"] = {"code": "warn_no_data"}
             props["response"] = [{"id": fid, "periods": periods}] if fid else None
             feats.append({"id": b["id"], "properties": props})
         headers = {"X-RateLimit-Remaining-Period": str(self.quota)}
@@ -128,7 +130,8 @@ def test_a_place_with_two_ids_stays_one():
     ids, spots = RoadIds(), [(0.1, 0.2), (0.1001, 0.2), (0.1002, 0.2)]
     for (lat, lon), fid in zip([*spots, spots[2]], "abba", strict=True):
         ids.learn([(lat, lon, fid)], NOW)
-    ids.learn([(0.1, 0.2, None)], NOW)
+    ids.learn([(0.1, 0.2, NO_DATA)], NOW)
+    ids.learn([(0.1002, 0.2, None)], NOW)
     assert [ids.link(*p, NOW) for p in spots] == [None] * 3
 
 
@@ -167,7 +170,120 @@ def test_a_place_that_lost_its_road_data_asks_no_more_for_the_others():
     assert x.paid() == [[0.1], [0.11, 0.12]]
     assert [p["source"] for p in out["points"]] == ["estimate", "road", "road"]
     ask(x, ids, pts, now=NOW + 40 * MIN)
+    assert x.paid() == [[0.11]]
+
+
+def test_a_place_without_data_is_asked_again_after_7_days(tmp_path):
+    x, pts, path = Xweather(lambda lat: None), points(1), tmp_path / "s.sqlite"
+    ask(x, RoadIds(path), pts)
+    assert x.paid() == [[0.1]]
+    for now in (NOW + MIN, NOW + 7 * DAY - 1):  # each time after a restart
+        out = ask(x, RoadIds(path), pts, now=now)
+        assert x.paid() == [] and out["skipped"] is None
+    for k in range(3):
+        ask(x, RoadIds(path), pts, now=NOW + 7 * DAY + k * MIN)
+    assert x.paid() == [[0.1]]
+
+
+def test_other_places_on_a_road_without_data_are_still_asked():
+    ids, x = RoadIds(), Xweather(lambda lat: None if lat < 0.12 else "a")
+    ask(x, ids, points(2))  # also after two empty places
+    x.paid()
+    out = ask(x, ids, points(4), now=NOW + MIN)
+    assert x.paid() == [[0.12, 0.13]]
+    assert [p["source"] for p in out["points"]] == ["estimate"] * 2 + ["road"] * 2
+
+
+def test_places_without_data_get_the_estimate_also_without_quota():
+    ids, x = RoadIds(), Xweather(lambda lat: None)
+    ask(x, ids, points(2))
+    x.paid()
+
+    def cold(url, body=None):
+        headers, data = x(url, body)
+        if url.startswith(rc.OPEN_METEO):
+            hourly = {"time": [NOW // 1000], "temperature_2m": [-1.0], "precipitation": [1.0]}
+            data = [{"hourly": hourly}] * len(data)
+        return headers, data
+
+    out = ask(cold, ids, points(2), now=NOW + MIN, quota_left=0)
+    assert x.paid() == [] and out["skipped"] is None
+    assert {(p["level"], *p["what"], p["source"]) for p in out["points"]} == {
+        ("RED", "ice", "estimate")
+    }
+    out = ask(cold, ids, points(3), now=NOW + MIN, quota_left=0)  # one new place
+    assert x.paid() == [] and out["skipped"] == "summary: quota"
+    assert {p["source"] for p in out["points"]} == {"estimate"}
+
+
+def test_a_failed_call_keeps_the_estimate_of_places_without_data():
+    ids, x = RoadIds(), Xweather(lambda lat: None)
+    ask(x, ids, points(1))
+
+    def down(url, body=None):
+        if url.startswith(rc.OPEN_METEO):
+            return x(url, body)
+        raise OSError("timeout")
+
+    out = ask(down, ids, points(2), now=NOW + MIN)
+    assert out["skipped"] == "summary: failed"
+    assert [p["source"] for p in out["points"]] == ["estimate"] * 2
+
+
+def test_a_known_place_with_an_error_asks_no_more_for_the_others():
+    ids, x, pts = RoadIds(), Xweather(lambda lat: "a"), points(4)
+    ask(x, ids, pts)
+    x.paid()
+
+    def bad(url, body=None):
+        headers, data = x(url, body)
+        for b, f in zip(body or [], data["response"] if body else [], strict=True):
+            if b["p"].startswith("0.100000,"):
+                error = {"success": False, "error": {"code": "internal_error"}}
+                f["properties"] = {"request": error, "response": None}
+        return headers, data
+
+    ask(bad, ids, pts, now=NOW + 20 * MIN)
+    assert x.paid() == [[0.1], [0.11, 0.12, 0.13]]
+    ask(bad, ids, pts, now=NOW + 40 * MIN)
     assert x.paid() == [[0.1, 0.11]]
+
+
+def test_an_unknown_point_keeps_its_place_asked():
+    """A forecast without an id must not be hidden by an empty point near it."""
+    ids = RoadIds()
+    ids.learn([(0.1, 0.2, None), (0.1001, 0.2, NO_DATA)], NOW)
+    assert ids.link(0.1, 0.2, NOW) is None
+    ids.learn([(0.1, 0.2, NO_DATA)], NOW)
+    assert ids.link(0.1, 0.2, NOW) == NO_DATA
+
+
+def test_a_place_saved_before_83_is_asked():
+    ids = RoadIds()  # "" was saved for no data, but also for any error
+    ids._db.execute("INSERT INTO road_ids VALUES (?, ?, 0.1, 0.2, '', ?)", (*cell(0.1, 0.2), NOW))
+    assert ids.link(0.1, 0.2, NOW + MIN) is None
+
+
+@pytest.mark.parametrize("case", ["error", "no id", "no periods"])
+def test_only_no_data_is_remembered(case):
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+
+    def odd(url, body=None):
+        headers, data = x(url, body)
+        if not url.startswith(rc.OPEN_METEO):
+            props = data["response"][0]["properties"]
+            if case == "error":
+                props["request"] |= {"success": False, "error": {"code": "internal_error"}}
+                props["response"] = None
+            elif case == "no id":
+                del props["response"][0]["id"]
+            else:
+                props["response"][0]["periods"] = []
+        return headers, data
+
+    for k in range(2):
+        ask(odd, ids, points(1), now=NOW + k * MIN)
+        assert x.paid() == [[0.1]]
 
 
 def test_links_survive_a_restart(tmp_path):
