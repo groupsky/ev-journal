@@ -193,7 +193,8 @@ No check when no trip is likely or the trip has no usual way.
     the id of the asked point has changed, the points it stood for are asked
     in a second call.
 - **A place without road data is not asked for 7 days** (#83), also after a
-  restart. It gets the estimate, which needs no quota. After 7 days it is
+  restart. It gets the estimate, which needs no quota and counts
+  as an answer when an Xweather call fails or cannot be paid. After 7 days it is
   asked again, because data sometimes appears. Only this place (the 100 m
   cell) is remembered: other places on the same road are still asked. Other
   errors are not remembered.

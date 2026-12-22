@@ -53,17 +53,25 @@ class RoadIds:
         return rows[0][0]
 
     def learn(self, seen: list[tuple[float, float, str | None]], now_ms: int) -> None:
-        """Keep the ids Xweather gave for (lat, lon, id); id None: no road
-        data. Each point asked keeps its last id. A place has one id only when
-        all its points have the same."""
+        """Keep the ids Xweather gave for (lat, lon, id); id NO_DATA: no road
+        data; None: not known (an error), so ask this point again. Each point
+        asked keeps its last id. A place has one id only when all its points
+        have the same."""
         try:
             with self._lock, self._db:
                 for lat, lon, fid in seen:
                     y, x = cell(lat, lon)
                     p = (round(lat, 6), round(lon, 6))
+                    if fid is None:  # keep the row: a place with two ids stays one
+                        self._db.execute(
+                            "UPDATE road_ids SET seen_at = 0"
+                            " WHERE y = ? AND x = ? AND lat = ? AND lon = ?",
+                            (y, x, *p),
+                        )
+                        continue
                     self._db.execute(
                         "INSERT OR REPLACE INTO road_ids VALUES (?, ?, ?, ?, ?, ?)",
-                        (y, x, *p, fid or NO_DATA, now_ms),
+                        (y, x, *p, fid, now_ms),
                     )
         except sqlite3.Error as e:  # keep the answer already paid for
             print(f"ev-journal: road ids not saved: {e!r}", file=sys.stderr)

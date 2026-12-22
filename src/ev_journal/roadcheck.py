@@ -274,8 +274,7 @@ def _ask(
             asked.add(i)
             if not feature or _skipped(feature):
                 continue
-            if fid is not None or _no_data(feature):
-                seen.append((pts[i][1], pts[i][2], fid))
+            seen.append((pts[i][1], pts[i][2], NO_DATA if _no_data(feature) else fid))
             if known[i] not in (None, fid):  # changed: ask all it stood for
                 known = {j: None if v == known[i] else v for j, v in known.items()}
         if not path:  # only the summary tells which id a place has
