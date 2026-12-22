@@ -206,7 +206,7 @@ def _ask(
     are missing: "quota" (the reserve), "failed" or None. A failed summary
     call raises only when there is no answer to keep."""
     got: dict[int, tuple[str | None, dict | None]] = {}
-    known = dict(known)
+    asked: set[int] = set()
 
     def share() -> None:
         for i, fid in known.items():
@@ -223,7 +223,7 @@ def _ask(
         if i not in got and known[i] is not None:
             first.setdefault(known[i], i)
     ask = [i for i in known if i not in got and (known[i] is None or first[known[i]] == i)]
-    while ask:  # at most two calls: the second asks each point for itself
+    while ask:  # a point is asked at most once, so this ends (mostly after 1 or 2 calls)
         if left is not None and left - cost * len(ask) < reserve:
             return got, left, "quota"
         body = _road_body([pts[i] for i in ask], [times[i] for i in ask], now_ms)
@@ -246,15 +246,15 @@ def _ask(
             if fid is not None:
                 start_s = now_ms / 1000 + _from(times[i], now_ms) * 60
                 ids.keep(path, fid, start_s, periods, now_ms)
+            asked.add(i)
+            if not feature or _skipped(feature):
+                continue
+            seen.append((pts[i][1], pts[i][2], fid))
             if known[i] not in (None, fid):  # changed: ask all it stood for
-                for j in [j for j, v in known.items() if v == known[i]]:
-                    known[j] = None
-                    if j not in ask:
-                        got.pop(j, None)
-            if feature and not _skipped(feature):
-                seen.append((pts[i][1], pts[i][2], fid))
+                known = {j: None if v == known[i] else v for j, v in known.items()}
         if not path:  # only the summary tells which id a place has
             ids.learn(seen, now_ms)
+        got = {i: got[i] for i in asked}  # share again, from the newest timelines
         share()
         ask = [i for i in known if i not in got]
     return got, left, None

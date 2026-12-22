@@ -254,6 +254,34 @@ def test_hours_ahead_one_point_still_answers_for_the_id():
     assert x.paid() == [[0.1]]
 
 
+def test_the_newest_forecast_wins():
+    ids, now = RoadIds(), NOW / 1000
+    old = [{"timestamp": now + k * 900, "v": "old"} for k in range(4)]
+    new = [{"timestamp": now + k * 900, "v": "new"} for k in range(2, 4)]
+    ids.keep("", "a", now, old, NOW)
+    ids.keep("", "a", now + 1800, new, NOW + MIN)
+    got = ids.timeline("", "a", now, NOW + 2 * MIN)
+    assert [p["v"] for p in got] == ["old", "old", "new", "new"]
+    assert ids.timeline("", "a", now, NOW + 15 * MIN) == []  # the old steps are too old
+
+
+def test_a_skipped_point_is_not_a_changed_id():
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+    ask(x, ids, points(2, t0=NOW + 60 * MIN))
+    x.paid()
+
+    def skips(url, body=None):
+        headers, data = x(url, body)
+        if not url.startswith(rc.OPEN_METEO):
+            data["response"][0]["properties"]["request"]["skipped"] = True
+        return headers, data
+
+    pts = [(0.1, 0.2, NOW + 20 * MIN), (0.11, 0.2, NOW + 61 * MIN)]
+    out = ask(skips, ids, pts, now=NOW + MIN)
+    assert x.paid() == [[0.1]]
+    assert [p["source"] for p in out["points"]] == ["estimate", "road"]
+
+
 def test_a_changed_id_is_not_shared_from_another_point():
     names = {0.1: "a", 0.11: "a", 0.12: "a"}
     ids, x = RoadIds(), Xweather(lambda lat: names[lat])

@@ -22,6 +22,7 @@ TIMELINE_MS = 15 * 60_000
 
 
 def cell(lat: float, lon: float) -> tuple[int, int]:
+    lat, lon = round(lat, 6), round(lon, 6)  # as sent to Xweather
     y = math.floor(lat / CELL_DEG)
     return y, math.floor(lon * math.cos(math.radians(y * CELL_DEG)) / CELL_DEG)
 
@@ -78,6 +79,8 @@ class RoadIds:
         with self._lock:
             fresh = {k: v for k, v in self._timelines.items() if now_ms - v[0] < TIMELINE_MS}
             old = fresh.get((kind, fid))
-            if old and old[1] <= start_s:
-                return  # a point with a later time must not cut the timeline
-            self._timelines = fresh | {(kind, fid): (now_ms, start_s, periods)}
+            new = (now_ms, start_s, periods)
+            if old and old[1] < start_s:  # keep the earlier steps, with their age
+                before = [p for p in old[2] if p.get("timestamp", 0) < start_s]
+                new = (old[0], old[1], before + periods)
+            self._timelines = fresh | {(kind, fid): new}

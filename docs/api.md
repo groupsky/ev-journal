@@ -207,7 +207,8 @@ No check when no trip is likely or the trip has no usual way.
   period is a month.
 - When an Xweather call fails, the answers already there are kept, and
   `skipped` has `"summary: failed"` (those points get the estimate) or
-  `"detail: failed"` (no `what`).
+  `"detail: failed"` (no `what`). When the summary call fails and no point
+  has an answer yet, the whole check fails (`502` from the proxy).
 - When the Open-Meteo call fails, the road data is kept, the points without
   it are left out, and `skipped` has `"estimate"` (reasons are joined by
   `; `). With no point known at all, `level` is `null`.
