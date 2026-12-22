@@ -183,9 +183,10 @@ class Quota:
             raise RuntimeError("Xweather minute limit")
         if not usable:
             raise RuntimeError("Xweather accepts no key")
-        last = self.current(self.active, now)
+        i = self.active if self.active in usable else usable[-1]  # not a key just rejected
+        last = self.current(i, now)
         if not reserve and not last.warned:  # no summary: say it once, also when use was fast
             last.warned = True
-            self.status(self.active, "used_up")
-            self.save(self.active)
+            self.status(i, "used_up")
+            self.save(i)
         return balance, None

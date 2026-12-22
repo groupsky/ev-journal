@@ -582,3 +582,16 @@ def test_a_locked_store_keeps_the_paid_answer(tmp_path, capsys):
     assert q.ask(lambda pair: low(reply(500)), NOW, 1, 0)[0] == 500
     assert "road quota not saved" in capsys.readouterr().err
     other.close()
+
+
+def test_used_up_names_the_empty_key_and_not_the_rejected_one(tmp_path, monkeypatch):
+    from ev_journal import __main__ as cli
+    from ev_journal import mqtt
+
+    sent = []
+    monkeypatch.setattr(mqtt, "publish", lambda url, msg, topic: sent.append(msg))
+    q = cli.road_keys(two_keys(tmp_path))
+    q.active, q.readings[0].left, q.readings[0].reset = 1, 0, NOW + DAY
+    assert q.ask(lambda pair: ({}, {"error": {"code": 401}}), NOW, 1, 0) == (0, None)
+    assert sent == [{"key": 1, "status": "used_up"}]
+    assert not q.readings[1].warned
