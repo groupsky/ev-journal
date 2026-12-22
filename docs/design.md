@@ -199,7 +199,7 @@ driving?" ([#47](https://github.com/groupsky/ev-journal/issues/47)).
   - A retained MQTT summary (the last 10 journeys, the month, cost per kWh and per 100 km for all time and the last 30 days, the upkeep items that are due, and the tyre set on now with its hint) for a Home Assistant view in homy.
   - Notices on MQTT (not retained), for example the evening plug check; homy sends them on to a person ([outputs.md](outputs.md#notices)).
   - The home place on MQTT (retained), so homy can tell when the car leaves home ([outputs.md](outputs.md#home-place)).
-  - `homy/ioniq/road_quota` retains the last key switch or low quota warning (#81). The loop and proxy share per-account balances in SQLite. They use the provider reset time because a period can start mid-month.
+  - `homy/ioniq/road_quota` retains the last key switch, low quota warning or used-up notice (#81). The loop and proxy share per-account balances in SQLite. They use the provider reset time because a period can start mid-month.
   - The road check before the next likely trip on MQTT (retained): Xweather road weather along the usual way, an Open-Meteo estimate where it has no road data ([api.md](api.md#road-check)).
 
 ## Later
