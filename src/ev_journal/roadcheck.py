@@ -17,7 +17,7 @@ from datetime import datetime
 from urllib.error import HTTPError
 
 from ev_journal.geo import dist_m
-from ev_journal.roadids import RoadIds
+from ev_journal.roadids import NO_DATA, RoadIds
 from ev_journal.roadquota import Quota, remaining
 
 XWEATHER = "https://data.api.xweather.com/roadweather"
@@ -166,6 +166,14 @@ def _forecast(feature: dict) -> tuple[str | None, list]:
     return (None if fid is None or not periods else str(fid)), periods
 
 
+def _no_data(feature: dict) -> bool:
+    """Xweather says there is no road data here. False on any other error:
+    that may pass, so it is not remembered."""
+    req = (feature.get("properties") or {}).get("request") or {}
+    code = (req.get("error") or {}).get("code")
+    return not _forecast(feature)[1] and code in (None, "warn_no_data")
+
+
 def _skipped(feature: dict) -> bool:
     return bool(((feature.get("properties") or {}).get("request") or {}).get("skipped"))
 
@@ -219,14 +227,15 @@ def _ask(
     left: int | None,
     reserve: int,
 ) -> tuple[dict[int, tuple[str | None, dict | None]], int | None, str | None]:
-    """Xweather at the points of known (index: forecast id, None: not known),
-    one paid point per id (#80). A second call asks the points the first one
-    did not answer: the id has changed, or its timeline does not reach the
-    point's time. Returns index: (id, period), the quota left, and why points
-    are missing: "quota" (the reserve), "failed" or None. A failed summary
-    call raises only when there is no answer to keep."""
-    got: dict[int, tuple[str | None, dict | None]] = {}
-    asked: set[int] = set()
+    """Xweather at the points of known (index: forecast id, None: not known,
+    NO_DATA: do not ask, #83), one paid point per id (#80). A second call
+    asks the points the first one did not answer: the id has changed, or its
+    timeline does not reach the point's time. Returns index: (id, period),
+    the quota left, and why points are missing: "quota" (the reserve),
+    "failed" or None. A failed summary call raises only when there is no
+    answer to keep."""
+    asked = {i for i, fid in known.items() if fid == NO_DATA}  # answered: no road data
+    got: dict[int, tuple[str | None, dict | None]] = {i: (None, None) for i in asked}
 
     def share() -> None:
         for i, fid in known.items():
@@ -265,7 +274,8 @@ def _ask(
             asked.add(i)
             if not feature or _skipped(feature):
                 continue
-            seen.append((pts[i][1], pts[i][2], fid))
+            if fid is not None or _no_data(feature):
+                seen.append((pts[i][1], pts[i][2], fid))
             if known[i] not in (None, fid):  # changed: ask all it stood for
                 known = {j: None if v == known[i] else v for j, v in known.items()}
         if not path:  # only the summary tells which id a place has

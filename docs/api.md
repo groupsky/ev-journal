@@ -192,6 +192,11 @@ No check when no trip is likely or the trip has no usual way.
   - Each point keeps the last id it gave: a new id replaces the old one. If
     the id of the asked point has changed, the points it stood for are asked
     in a second call.
+- **A place without road data is not asked for 7 days** (#83), also after a
+  restart. It gets the estimate, which needs no quota. After 7 days it is
+  asked again, because data sometimes appears. Only this place (the 100 m
+  cell) is remembered: other places on the same road are still asked. Other
+  errors are not remembered.
 - Where Xweather has no road data, a free Open-Meteo estimate with the
   `EVJ_ROAD_*` rules of the README: ice from the air temperature,
   precipitation and dew point; fog from the visibility. The car app uses the
@@ -268,7 +273,7 @@ call failed (the log has the reason).
 
 `POST /proxy/road` runs the road check above at the points the car sends:
 summary first, detail only for the points that are not GREEN, one paid
-point per forecast id, `mindist`, the same quota and reserve rule (the quota is shared with the road check),
+point per forecast id, places without road data not asked for 7 days, `mindist`, the same quota and reserve rule (the quota is shared with the road check),
 and the Open-Meteo estimate where there is no road data. At most 500
 points; `at` needs a time zone:
 

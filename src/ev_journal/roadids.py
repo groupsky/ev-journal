@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS road_ids (y INTEGER NOT NULL, x INTEGER NOT NULL,
   lat REAL NOT NULL, lon REAL NOT NULL, id TEXT NOT NULL, seen_at INTEGER NOT NULL,
   PRIMARY KEY (y, x, lat, lon));
 """
-NO_DATA = ""  # the id of a point without road data
+NO_DATA = ""  # the id of a point without road data (#83)
 CELL_DEG = 0.0009  # of latitude: about 100 m
 LINK_MS = 7 * 86_400_000  # ask again after this: a wrong link could hide ice
 TIMELINE_MS = 15 * 60_000
@@ -37,8 +37,8 @@ class RoadIds:
         self._timelines: dict[tuple[str, str], tuple[int, float, list]] = {}
 
     def link(self, lat: float, lon: float, now_ms: int) -> str | None:
-        """The id of this place; None: ask it (unknown, two ids, or not
-        checked for 7 days)."""
+        """The id of this place, NO_DATA when it has no road data; None: ask
+        it (unknown, two ids, or not checked for 7 days)."""
         try:
             with self._lock:
                 rows = self._db.execute(
@@ -50,7 +50,7 @@ class RoadIds:
             return None
         if len(rows) != 1 or now_ms - rows[0][1] >= LINK_MS:
             return None
-        return rows[0][0] or None
+        return rows[0][0]
 
     def learn(self, seen: list[tuple[float, float, str | None]], now_ms: int) -> None:
         """Keep the ids Xweather gave for (lat, lon, id); id None: no road
