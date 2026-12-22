@@ -347,7 +347,7 @@ def assess(
     """Road weather at points (km, lat, lon) at times (ms): Xweather summary
     first, detail only where not GREEN, the Open-Meteo estimate where there
     is no road data. ids knows which points share a forecast. Below reserve
-    no call is made. Returns per point the
+    only the summary is asked. Returns per point the
     level index (None: unknown), what and source, with quota_left and
     skipped."""
     n = len(pts)
@@ -360,7 +360,7 @@ def assess(
     }
     ids = ids or RoadIds()
     known = {i: ids.link(p[1], p[2], now_ms) for i, p in enumerate(pts)}
-    road, left, stopped = _ask(client, "", 1, ids, pts, times, now_ms, known, quota_left, reserve)
+    road, left, stopped = _ask(client, "", 1, ids, pts, times, now_ms, known, quota_left, 0)
     if stopped and not road:
         out["skipped"] = "quota"
         return out
@@ -414,7 +414,7 @@ def check(
 ) -> dict:
     """Road weather along a usual way (GeoJSON coordinates) for a start at
     start_ms, at kmh. quota_left is the last known Xweather quota; below
-    reserve the check is skipped. Returns the result with the new
+    reserve the detail is skipped. Returns the result with the new
     quota_left."""
     pts = points_along(coords)
     times = [start_ms + km / kmh * 3_600_000 for km, _a, _b in pts]

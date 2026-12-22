@@ -159,21 +159,21 @@ def test_rain_counts_only_in_the_last_hours():
     assert rc.estimate(hourly, NOW / 1000, rc.Rules())[0] == "RED"
 
 
-def test_skips_below_the_quota_reserve():
+def test_only_detail_respects_the_reserve():
     fake = Fake([])
-    out = rc.check(LINE, START, NOW, client(fake), UTC, reserve=1000, quota_left=1003)
+    out = rc.check(LINE, START, NOW, client(fake), UTC, reserve=1000, quota_left=5)
     assert fake.calls == [] and out["skipped"] == "quota" and out["level"] is None
     # The header of the summary answer says the quota is low: no detail call.
     fake = Fake(
         [
             (
-                {"x-ratelimit-remaining-period": "1004"},
+                {"x-ratelimit-remaining-period": "994"},
                 {"success": True, "response": [road(str(i), 2 if i == 3 else 0) for i in range(6)]},
             )
         ]
     )
-    out = rc.check(LINE, START, NOW, client(fake), UTC, reserve=1000)
-    assert len(fake.calls) == 1 and out["quota_left"] == 1004
+    out = rc.check(LINE, START, NOW, client(fake), UTC, reserve=1000, quota_left=999)
+    assert len(fake.calls) == 1 and out["quota_left"] == 994
     assert out["skipped"] == "detail: quota" and out["level"] == "RED"
 
 
@@ -352,10 +352,10 @@ def test_points_from_the_car_get_one_answer_each(capsys):
     assert not any(x in "\n".join(log) for x in ("0.1", "0.2", KEY_ID, SECRET))
 
 
-def test_points_below_the_reserve_make_no_call():
+def test_points_without_quota_make_no_call():
     pts = [(0.1, 0.2, START)]
     fake = Fake([])
-    out = rc.at_points(pts, NOW, client(fake), UTC, reserve=1000, quota_left=1000)
+    out = rc.at_points(pts, NOW, client(fake), UTC, reserve=1000, quota_left=0)
     assert fake.calls == [] and out["skipped"] == "quota"
     assert out["points"] == [
         {"level": None, "what": [], "at": rc._iso(START, UTC), "source": "none"}
