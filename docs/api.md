@@ -196,15 +196,26 @@ No check when no trip is likely or the trip has no usual way.
   `EVJ_ROAD_*` rules of the README: ice from the air temperature,
   precipitation and dew point; fog from the visibility. The car app uses the
   same first rules: keep them in step when one side changes.
-- Quota: the account is shared with the car app. Each Xweather answer gives
-  `X-RateLimit-Remaining-Period`. The check is skipped (`skipped: "quota"`)
-  when the last known value minus the points to ask is under
-  `EVJ_ROAD_RESERVE`. When some points already have an answer, only the
-  others are not asked: they get the estimate, and `skipped` has
-  `"summary: quota"`;
-  the detail call is skipped (`skipped: "detail: quota"`) when it would go
-  under it. The last value counts only in the same UTC month: the quota
-  period is a month.
+- The proxy and scheduled check share each key's quota across restarts.
+  Set one file path in each of `EVJ_XWEATHER_ID_FILE` and
+  `EVJ_XWEATHER_SECRET_FILE` or use matching comma-separated lists.
+  The first pair that can cover a summary is tried first. On `maxhits`
+  or HTTP 429 the same request tries the next pair until one answers.
+  A rejected pair (401 or 403) is logged by number and skipped until restart.
+- `quota_left` is the balance for one key. The server reads
+  `X-RateLimit-Remaining-Period` and forgets the balance at
+  `X-RateLimit-Reset-Period` (or `X-RateLimit-Reset`). It accepts Unix
+  seconds, milliseconds or an ISO timestamp. Without a usable reset time
+  it retries after an hour so a low reading cannot block checks forever.
+- Summaries can spend the reserve. Detail is skipped (`"detail: quota"`)
+  if it would leave less than `EVJ_ROAD_RESERVE`. If no key can pay for
+  the summary, `skipped` is `"quota"`. Partial answers are kept and
+  missing points get estimates (`"summary: quota"`).
+- Each key change logs one line and publishes a retained status on
+  `homy/ioniq/road_quota`, for example `{"key":2,"status":"switched"}`.
+  Keys are numbered from 1. Once per key per period, the same topic and
+  log report `running_low` if the average use since the first reading
+  would exhaust the balance before reset.
 - When an Xweather call fails, the answers already there are kept, and
   `skipped` has `"summary: failed"` (those points get the estimate) or
   `"detail: failed"` (no `what`). When the summary call fails and no point
@@ -272,7 +283,7 @@ The answer has one entry per point, in the same order:
 
 - `level`: `GREEN`, `YELLOW`, `RED`, or `null` when not known.
 - `source`: `road` (Xweather road data), `estimate` (Open-Meteo) or `none`.
-- `skipped` as in `GET /road-check`. With `"quota"` no call was made, and
+- `skipped` as in `GET /road-check`. With `"quota"` no summary was available and
   every point has `level: null`, `source: "none"`.
 
 `POST /proxy/routes` asks Google Routes `computeRoutes` for a driving route
