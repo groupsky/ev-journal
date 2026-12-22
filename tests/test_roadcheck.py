@@ -385,6 +385,11 @@ def two_keys(tmp_path):
     )
 
 
+def low(answer):
+    """The answer as Client.get gives it: header names in lower case."""
+    return {k.lower(): v for k, v in answer[0].items()}, answer[1]
+
+
 def reply(left, days=1):
     headers = {"X-RateLimit-Reset-Period": str((NOW + days * DAY) // 1000)}
     if left is None:
@@ -418,7 +423,11 @@ def test_key_fallback_and_reset_across_restart(tmp_path, monkeypatch, capsys):
     assert len(fake.calls) == 3
     assert ask(c, NOW + DAY)["quota_left"] == 5000
     assert KEY_ID in fake.calls[3][0]
-    assert [msg["key"] for _, msg in sent] == [2, 1]
+    assert [msg for _, msg in sent] == [
+        {"key": 2, "status": "switched"},
+        {"key": 2, "status": "used_up"},
+        {"key": 1, "status": "switched"},
+    ]
     log = capsys.readouterr().err
     for value in (KEY_ID, SECRET, "another-id", "other-secret"):
         assert value not in log + repr(sent) + repr(s)
@@ -507,7 +516,7 @@ def test_the_reserve_counts_all_keys(tmp_path):
     q = cli.road_keys(two_keys(tmp_path))
     q.readings[0].left, q.readings[1].left = 50, 2000
     asked = []
-    call = lambda pair: asked.append(pair) or reply(45)  # noqa: E731
+    call = lambda pair: asked.append(pair) or low(reply(45))  # noqa: E731
     assert q.ask(call, NOW, 5, 1000)[1] and len(asked) == 1
     q.readings[1].left = 900
     assert q.ask(call, NOW, 5, 1000) == (45, None) and len(asked) == 1
@@ -536,3 +545,40 @@ def test_reset_time_formats(value, monkeypatch):
         monkeypatch.undo()
         time.tzset()
     assert reset_time({"x-ratelimit-reset-period": "soon"}) is None
+
+
+def test_a_fast_use_warns_once_and_a_full_next_key_stops_the_warning(tmp_path, monkeypatch):
+    from ev_journal import __main__ as cli
+    from ev_journal import mqtt
+
+    sent = []
+    monkeypatch.setattr(mqtt, "publish", lambda url, msg, topic: sent.append(msg))
+    fake = Fake([reply(5000), reply(None)])
+    for h in (0, 12, 13):  # a restart before each call
+        q = cli.road_keys(keyed(tmp_path), tmp_path / "quota.sqlite")
+        c, now = rc.Client(fake, KEY_ID, SECRET, quota=q), NOW + h * 3_600_000
+        rc.at_points([(0.1, 0.2, now)], now, c, UTC)
+    assert sent == [{"key": 1, "status": "used_up"}]
+    sent.clear()
+    q = cli.road_keys(two_keys(tmp_path))
+    q.readings[1].left = 90000
+    for day, left in ((0, 500), (1, 400)):
+        q.ask(lambda pair, left=left: low(reply(left, 30)), NOW + day * DAY, 1, 0)
+    assert sent == []
+    q.readings[1].left = 100
+    q.ask(lambda pair: low(reply(300, 30)), NOW + 2 * DAY, 1, 0)
+    assert sent == [{"key": 1, "status": "running_low"}]
+
+
+def test_a_locked_store_keeps_the_paid_answer(tmp_path, capsys):
+    import sqlite3
+
+    from ev_journal import __main__ as cli
+
+    q = cli.road_keys(keyed(tmp_path), tmp_path / "quota.sqlite")
+    q.db.execute("PRAGMA busy_timeout=0")
+    other = sqlite3.connect(tmp_path / "quota.sqlite")
+    other.execute("BEGIN IMMEDIATE")
+    assert q.ask(lambda pair: low(reply(500)), NOW, 1, 0)[0] == 500
+    assert "road quota not saved" in capsys.readouterr().err
+    other.close()

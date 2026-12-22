@@ -55,6 +55,7 @@ class Quota:
         self.pairs = pairs
         self.notify = notify
         self.lock = threading.Lock()
+        self.events = []  # status messages to send after the lock is free
         self.active = 0
         self.invalid = {}  # key index: skip it until (ms)
         self.readings = [Reading() for _ in pairs]
@@ -85,11 +86,25 @@ class Quota:
 
     def status(self, i, event):
         print(f"ev-journal: Xweather key {i + 1} {event}", file=sys.stderr)
-        if self.notify:
+        self.events.append({"key": i + 1, "status": event})
+
+    def publish(self, events):
+        for msg in events if self.notify else ():
             try:
-                self.notify({"key": i + 1, "status": event})
+                self.notify(msg)
             except Exception:
                 print("ev-journal: road quota status publish failed", file=sys.stderr)
+
+    def save(self, i):
+        if not self.db:
+            return
+        account = hashlib.sha256(self.pairs[i][0].encode()).hexdigest()
+        rows = [("active", account), (account, json.dumps(asdict(self.readings[i])))]
+        try:
+            with self.db:
+                self.db.executemany("INSERT OR REPLACE INTO road_quota VALUES (?,?)", rows)
+        except sqlite3.Error as e:  # keep the answer already paid for
+            print(f"ev-journal: road quota not saved: {e}", file=sys.stderr)
 
     def record(self, i, now, headers, cost, exhausted):
         r = self.current(i, now)
@@ -109,54 +124,68 @@ class Quota:
             r.initial, r.start = r.left, now
         # A day of use at least: one check just before another says nothing about the rate.
         if r.left and r.start is not None and now - r.start >= DAY_MS and not r.warned:
-            # At the observed rate, will usage exceed the balance before reset?
-            if (r.initial - r.left) * (r.reset - now) > r.left * (now - r.start):
+            # At the observed rate, will the use empty all keys before the reset?
+            lefts = [self.current(k, now).left for k in self.usable(now)]
+            if None not in lefts and (r.initial - r.left) * (r.reset - now) > sum(lefts) * (
+                now - r.start
+            ):
                 r.warned = True
                 self.status(i, "running_low")
-        if self.db:
-            account = hashlib.sha256(self.pairs[i][0].encode()).hexdigest()
-            with self.db:
-                self.db.execute("INSERT OR REPLACE INTO road_quota VALUES ('active',?)", (account,))
-                self.db.execute(
-                    "INSERT OR REPLACE INTO road_quota VALUES (?,?)",
-                    (account, json.dumps(asdict(r))),
-                )
+        self.save(i)
+
+    def usable(self, now):
+        return [i for i in range(len(self.pairs)) if self.invalid.get(i, 0) <= now]
 
     def ask(self, call, now, cost, reserve):
         """Serialize selection and debit so two callers cannot spend the same balance."""
-        with self.lock:
-            balance, busy = 0, False
-            usable = [i for i in range(len(self.pairs)) if self.invalid.get(i, 0) <= now]
-            for i in list(usable):
-                left = self.current(i, now).left
-                if left is not None and left < cost:
-                    balance = max(balance, left)
-                    continue
-                # The reserve counts all keys: a nearly empty first key must
-                # not stop the detail while the next key is full.
-                lefts = [self.current(k, now).left for k in usable]
-                if reserve and None not in lefts and sum(lefts) - cost < reserve:
-                    return left, None
+        events = []
+        try:
+            with self.lock:
+                try:
+                    return self._ask(call, now, cost, reserve)
+                finally:
+                    events, self.events = self.events, []
+        finally:
+            self.publish(events)
+
+    def _ask(self, call, now, cost, reserve):
+        balance, busy = 0, False
+        usable = self.usable(now)
+        for i in list(usable):
+            left = self.current(i, now).left
+            if left is not None and left < cost:
+                balance = max(balance, left)
+                continue
+            # The reserve counts all keys: a nearly empty first key must
+            # not stop the detail while the next key is full.
+            lefts = [self.current(k, now).left for k in usable]
+            if reserve and None not in lefts and sum(lefts) - cost < reserve:
+                return left, None
+            headers, data = call(self.pairs[i])
+            error = data.get("error") if isinstance(data, dict) else None
+            code = error.get("code") if isinstance(error, dict) else None
+            if code in (401, 403):
+                self.invalid[i] = now + HOUR_MS
+                usable.remove(i)
+                print(f"ev-journal: Xweather key {i + 1} rejected ({code})", file=sys.stderr)
+                continue
+            if code == "maxhits_min":  # not used up: only too many calls this minute
+                busy = True
+                continue
+            exhausted = code == "maxhits"
+            self.record(i, now, headers, cost, exhausted)
+            if not exhausted:
                 if self.active != i:
                     self.active = i
                     self.status(i, "switched")
-                headers, data = call(self.pairs[i])
-                error = data.get("error") if isinstance(data, dict) else None
-                code = error.get("code") if isinstance(error, dict) else None
-                if code in (401, 403):
-                    self.invalid[i] = now + HOUR_MS
-                    usable.remove(i)
-                    print(f"ev-journal: Xweather key {i + 1} rejected ({code})", file=sys.stderr)
-                    continue
-                if code == "maxhits_min":  # not used up: only too many calls this minute
-                    busy = True
-                    continue
-                exhausted = code == "maxhits"
-                self.record(i, now, headers, cost, exhausted)
-                if not exhausted:
-                    return self.readings[i].left, data
-            if busy:
-                raise RuntimeError("Xweather minute limit")
-            if not usable:
-                raise RuntimeError("Xweather accepts no key")
-            return balance, None
+                return self.readings[i].left, data
+        if busy:
+            raise RuntimeError("Xweather minute limit")
+        if not usable:
+            raise RuntimeError("Xweather accepts no key")
+        last = self.current(self.active, now)
+        if not reserve and not last.warned:  # no summary: say it once, also when use was fast
+            last.warned = True
+            self.status(self.active, "used_up")
+            self.save(self.active)
+        return balance, None

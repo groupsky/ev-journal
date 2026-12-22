@@ -218,7 +218,8 @@ No check when no trip is likely or the trip has no usual way.
   `homy/ioniq/road_quota`, for example `{"key":2,"status":"switched"}`.
   Keys are numbered from 1. Once per key per period, the same topic and
   log report `running_low` if the average use since the first reading (at
-  least a day ago) would exhaust the balance before reset.
+  least a day ago) would exhaust all keys before the reset, or `used_up`
+  if no key can pay for a summary and there was no warning yet.
 - When an Xweather call fails, the answers already there are kept, and
   `skipped` has `"summary: failed"` (those points get the estimate) or
   `"detail: failed"` (no `what`). When the summary call fails and no point
