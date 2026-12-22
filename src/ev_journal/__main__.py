@@ -40,6 +40,7 @@ from ev_journal import (
     proxy,
     reminders,
     roadcheck,
+    roadids,
     source,
     track,
     tyres,
@@ -546,6 +547,7 @@ def road_check(s: Settings, state: dict, now: int, fetch=roadcheck.urllib_fetch)
         s.road_reserve,
         quota_now(state["road_quota"], now),
         s.road_rules,
+        state.get("road_ids"),
     )
     if out["quota_left"] is not None and out["skipped"] != "quota":
         state["road_quota"] = (out["quota_left"], now)
@@ -568,6 +570,7 @@ def proxy_road(s: Settings, state: dict, points: list, fetch=roadcheck.urllib_fe
         s.road_reserve,
         quota_now(state["road_quota"], now),
         s.road_rules,
+        state.get("road_ids"),
     )
     if out["quota_left"] is not None and out["skipped"] != "quota":
         state["road_quota"] = (out["quota_left"], now)
@@ -888,7 +891,11 @@ def main() -> None:
             "road_done": None,
             "road_quota": None,
             "road_check": None,
+            "road_ids": None,
         }
+        if s.xweather_id and s.xweather_secret:
+            s.data_dir.mkdir(parents=True, exist_ok=True)
+            state["road_ids"] = roadids.RoadIds(places.store_path(s.data_dir))
         if s.api_token:
             serve_api(s, state)
         tz, next_run = ZoneInfo(s.tz), 0

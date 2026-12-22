@@ -65,6 +65,7 @@ From the GPS track (real fixes only, accuracy 50 m or better), or from speed ove
 - **New places**: frequent stops without a name are offered for naming.
 - **Command log**: the assistant POSTs each voice command, with an offline queue. A navigate or multi-stop command gives the journey's plan at its start.
 - **Proxy for the car** (#70): the car asks ev-journal for road weather and Google Routes, so the Xweather and Google keys stay on the server. The Routes proxy returns the encoded polyline so the car can find weather points along the route. The car has its own token, which may call only the proxy and the GETs it reads. Proxy calls have a rate limit per token ([api.md](api.md#proxy-for-the-car)).
+- **Road weather is asked once per forecast id** (#80): Xweather gives all points with the same `id` the same forecast, and each point costs quota. The store links each 100 m cell to its id. A wrong link could hide ice, so unknown cells, cells with two ids and links older than 7 days are always asked ([api.md](api.md#road-check)).
 
 ## Upkeep
 
