@@ -55,8 +55,13 @@ class Quota:
             self.db.execute(
                 "CREATE TABLE IF NOT EXISTS road_quota (account TEXT PRIMARY KEY, reading TEXT)"
             )
+            active = self.db.execute(
+                "SELECT reading FROM road_quota WHERE account='active'"
+            ).fetchone()
             for i, (name, _) in enumerate(pairs):
                 account = hashlib.sha256(name.encode()).hexdigest()
+                if active and active[0] == account:
+                    self.active = i
                 row = self.db.execute(
                     "SELECT reading FROM road_quota WHERE account=?", (account,)
                 ).fetchone()
@@ -101,6 +106,7 @@ class Quota:
         if self.db:
             account = hashlib.sha256(self.pairs[i][0].encode()).hexdigest()
             with self.db:
+                self.db.execute("INSERT OR REPLACE INTO road_quota VALUES ('active',?)", (account,))
                 self.db.execute(
                     "INSERT OR REPLACE INTO road_quota VALUES (?,?)",
                     (account, json.dumps(asdict(r))),

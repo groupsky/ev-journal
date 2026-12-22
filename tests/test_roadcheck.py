@@ -418,6 +418,7 @@ def test_key_fallback_and_reset_across_restart(tmp_path, monkeypatch, capsys):
     assert len(fake.calls) == 3
     assert ask(c, NOW + DAY)["quota_left"] == 5000
     assert KEY_ID in fake.calls[3][0]
+    assert [msg["key"] for _, msg in sent] == [2, 1]
     log = capsys.readouterr().err
     for value in (KEY_ID, SECRET, "another-id", "other-secret"):
         assert value not in log + repr(sent) + repr(s)
