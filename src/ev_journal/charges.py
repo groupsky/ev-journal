@@ -1,4 +1,5 @@
-"""Away charges: the station, the price per battery kWh and the network kWh.
+"""Charges: the list, and for away charges the station, the price per battery
+kWh and the network kWh.
 
 Rules: docs/charges.md. Price sources, best first: receipt, answer, estimate.
 """
@@ -42,6 +43,15 @@ CREATE TABLE IF NOT EXISTS questions (charge_id INTEGER PRIMARY KEY,
   answered_at INTEGER, amount_eur REAL, network_kwh REAL);
 """
 
+# Columns added to the charges table later (#77).
+CHARGE_COLUMNS = {
+    "place_id": "TEXT",
+    "soc_start": "REAL",
+    "soc_end": "REAL",
+    "peak_kw": "REAL",
+    "battery_temp_max_c": "REAL",
+}
+
 
 @dataclass(frozen=True)
 class Station:
@@ -55,6 +65,10 @@ class Station:
 
 def init(db: sqlite3.Connection) -> None:
     db.executescript(SCHEMA)
+    have = {r[1] for r in db.execute("PRAGMA table_info(charges)")}
+    for col, decl in CHARGE_COLUMNS.items():
+        if col not in have:
+            db.execute(f"ALTER TABLE charges ADD COLUMN {col} {decl}")
 
 
 # --- the feed ---------------------------------------------------------------
@@ -190,18 +204,44 @@ def sync(db: sqlite3.Connection, r: Result, places: list[Place], now: int) -> No
         # The house charger meter recorded it: a home charge, whatever GPS says (#28).
         at_home = c.home_cost or (here is not None and here.kind == "home")
         sid, how = (None, "home") if at_home else match(pos, stations)
+        if at_home and (here is None or here.kind != "home"):
+            # The meter is at the home with the lowest id, as in outputs.home_message.
+            here = min((p for p in places if p.kind == "home"), key=lambda p: p.id, default=None)
         db.execute(
-            "INSERT INTO charges (id, end_ts, battery_kwh, type, at_home, station_id, match)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET end_ts = excluded.end_ts,"
+            "INSERT INTO charges (id, end_ts, battery_kwh, type, at_home, station_id, match,"
+            " place_id, soc_start, soc_end, peak_kw, battery_temp_max_c)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET end_ts = excluded.end_ts,"
             " battery_kwh = excluded.battery_kwh, type = excluded.type,"
             " at_home = excluded.at_home, station_id = excluded.station_id,"
-            " match = excluded.match",
-            (c.start, c.end, c.kwh, c.type, int(at_home), sid, how),
+            " match = excluded.match, place_id = excluded.place_id,"
+            " soc_start = excluded.soc_start, soc_end = excluded.soc_end,"
+            " peak_kw = excluded.peak_kw, battery_temp_max_c = excluded.battery_temp_max_c",
+            (
+                c.start,
+                c.end,
+                c.kwh,
+                c.type,
+                int(at_home),
+                sid,
+                how,
+                here.id if here else None,
+                c.soc_start,
+                c.soc_end,
+                c.peak_kw,
+                c.battery_temp_max_c,
+            ),
         )
     # A charge that is at home now (a place was added) is not priced here.
-    db.execute(
-        "UPDATE charges SET network_kwh = NULL, price_eur_per_kwh = NULL, price_source = NULL,"
-        " cost_eur = NULL WHERE at_home = 1"
+    if ids:  # an empty read keeps the costs, as it keeps the charges
+        db.execute(
+            "UPDATE charges SET network_kwh = NULL, price_eur_per_kwh = NULL,"
+            " price_source = NULL, cost_eur = NULL WHERE at_home = 1"
+        )
+    # The cost of a home charge comes from the house charger meter.
+    db.executemany(
+        "UPDATE charges SET cost_eur = ?, price_source = 'home_meter' WHERE id = ?",
+        [(c.cost_eur, c.start) for c in r.charges if c.home_cost and c.cost_eur is not None],
     )
     db.execute(
         "DELETE FROM questions WHERE answered_at IS NULL"
@@ -211,6 +251,35 @@ def sync(db: sqlite3.Connection, r: Result, places: list[Place], now: int) -> No
     for (cid,) in db.execute("SELECT id FROM charges WHERE at_home = 0").fetchall():
         price(db, cid)
     db.commit()
+
+
+def listing(db: sqlite3.Connection, before: int | None, limit: int) -> list[dict]:
+    """The stored charges, newest first. before: epoch seconds, like start and end."""
+    rows = db.execute(
+        "SELECT c.id, c.end_ts, c.type, c.at_home, COALESCE(p.name, s.name), c.battery_kwh,"
+        " c.soc_start, c.soc_end, c.cost_eur, c.price_source, c.peak_kw, c.battery_temp_max_c"
+        " FROM charges c LEFT JOIN places p ON p.id = c.place_id AND p.deleted = 0"
+        " LEFT JOIN stations s ON s.id = c.station_id"
+        " WHERE ? IS NULL OR c.id < ? * 1000 ORDER BY c.id DESC LIMIT ?",
+        (before, before, limit),
+    )
+    return [
+        {
+            "start": r[0] // 1000,
+            "end": r[1] // 1000,
+            "type": r[2] if r[2] in ("AC", "DC") else "unknown",
+            "at_home": bool(r[3]),
+            "place": r[4],
+            "battery_kwh": r[5],
+            "soc_start": r[6],
+            "soc_end": r[7],
+            "cost_eur": r[8],
+            "price_source": r[9],
+            "peak_kw": r[10],
+            "battery_temp_max_c": r[11],
+        }
+        for r in rows
+    ]
 
 
 def open_questions(db: sqlite3.Connection, now: int) -> None:
@@ -251,10 +320,11 @@ def loss_ratio(db: sqlite3.Connection) -> float:
 
 
 def price(db: sqlite3.Connection, charge_id: int) -> None:
-    """Set the price per battery kWh, its source, the network kWh and the cost."""
+    """Set the price per battery kWh, its source, the network kWh and the cost
+    of an away charge. A home charge keeps the cost of the house meter."""
     c = db.execute(
         "SELECT c.battery_kwh, c.type, s.price_min, s.price_max FROM charges c"
-        " LEFT JOIN stations s ON s.id = c.station_id WHERE c.id = ?",
+        " LEFT JOIN stations s ON s.id = c.station_id WHERE c.id = ? AND c.at_home = 0",
         (charge_id,),
     ).fetchone()
     if c is None:

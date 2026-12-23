@@ -45,6 +45,31 @@ def charges(db: Influx) -> list[Charge]:
     ]
 
 
+def charge_details(db: Influx, charges: list[Charge]) -> None:
+    """Fill the type, the peak power and the highest battery temperature (#77).
+
+    The type and the peak come from ioniq_charges, whose rows start at the
+    same time; ioniq_sessions has no peak, and its type is often unknown. The
+    temperature comes from the car's own frames between start and end. A value
+    that is not there stays unknown.
+    """
+    more: dict[int, list[dict]] = {}
+    # Not only power_max_kw: InfluxDB leaves out a point with none of the fields asked for.
+    for r in db.query("SELECT * FROM ioniq_charges"):
+        more.setdefault(int(r["time"]), []).append(r)
+    for c in charges:
+        for r in more.get(c.start, []):
+            if c.type == "unknown" and r.get("type"):
+                c.type = r["type"]
+            if r.get("power_max_kw") is not None:
+                c.peak_kw = float(r["power_max_kw"])
+        rows = db.query(
+            "SELECT max(temp_max) AS m FROM ioniq WHERE \"group\" = 'bms/2101'"
+            f" AND time >= {c.start}ms AND time <= {c.end}ms"
+        )
+        c.battery_temp_max_c = _f(rows[0]["m"]) if rows else None
+
+
 def fixes(db: Influx, start: int, end: int) -> list[tuple[int, float, float]]:
     """Real GPS fixes: provider gps and accuracy 50 m or better. Read in windows."""
     out = []

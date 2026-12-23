@@ -1,13 +1,15 @@
 import json
 import os
+import re
+import sqlite3
 from zoneinfo import ZoneInfo
 
 import pytest
 from week import PLACES, week
 
-from ev_journal import charges, places
+from ev_journal import charges, places, source
 from ev_journal.charges import Station, match
-from ev_journal.journeys import Track, build
+from ev_journal.journeys import Charge, Track, build
 
 UTC = ZoneInfo("UTC")
 HOUR = 3_600_000
@@ -325,3 +327,161 @@ def test_meter_recorded_charge_is_home_even_with_a_far_fix(tmp_path):
     assert not db.execute(
         "SELECT 1 FROM questions WHERE charge_id = ? AND answered_at IS NULL", (dc.start,)
     ).fetchall()
+
+
+class FakeInflux:
+    """ioniq_charges rows and the car's battery temperatures, made up."""
+
+    def __init__(self, rows, temps):
+        self.rows, self.temps = rows, temps
+
+    def query(self, q):
+        if m := re.match(r"SELECT (.+) FROM ioniq_charges", q):
+            # Like InfluxDB: a point with no value in a selected field is left out.
+            fields = {"end_ts", "power_max_kw"} if m[1] == "*" else set(m[1].split(", "))
+            fields -= {"type"}  # a tag
+            return [r for r in self.rows if any(r.get(f) is not None for f in fields)]
+        t0, t1 = (int(x) for x in re.search(r">= (\d+)ms AND time <= (\d+)ms", q).groups())
+        vals = [v for t, v in self.temps if t0 <= t <= t1]
+        return [{"time": t0, "m": max(vals)}] if vals else []
+
+
+def test_charge_details_fill_only_what_the_source_has():
+    asleep, dc, known = (
+        Charge(0, HOUR),
+        Charge(DAY, DAY + HOUR),
+        Charge(2 * DAY, 3 * DAY, type="AC"),
+    )
+    db = FakeInflux(
+        [
+            {"time": 0, "type": "AC", "end_ts": HOUR, "power_max_kw": None},
+            {"time": DAY, "type": "DC", "power_max_kw": 48.5},
+            {"time": 2 * DAY, "type": "unknown", "power_max_kw": 7},
+        ],
+        [(DAY - 1, 50.0), (DAY, 28.0), (DAY + HOUR, 36.0), (DAY + HOUR + 1, 51.0)],
+    )
+    source.charge_details(db, [asleep, dc, known])
+    assert (asleep.type, asleep.peak_kw, asleep.battery_temp_max_c) == ("AC", None, None)
+    assert (dc.type, dc.peak_kw, dc.battery_temp_max_c) == ("DC", 48.5, 36.0)
+    assert (known.type, known.peak_kw, known.battery_temp_max_c) == ("AC", 7.0, None)
+
+
+def test_charges_list(client, data_dir):
+    assert client.get("/charges").json() == []
+    db = places.open_store(data_dir)
+    with db:
+        db.executemany(
+            "INSERT INTO places (id, name, kind, lat, lon, radius_m) VALUES (?, ?, ?, ?, ?, ?)",
+            [(p.id, p.name, p.kind, p.lat, p.lon, p.radius_m) for p in PLACES if p.id != "p-lake"],
+        )
+    charges.update_stations(db, data_dir / "f.geojson", 0, Feed())
+    w = week()
+    r = build(w.trips, w.charges, w.fixes, PLACES, UTC)
+    home, dc, lake, home2 = sorted(r.charges, key=lambda c: c.start)
+    dc.type, dc.soc_start, dc.soc_end = "DC", 20.0, 95.0
+    dc.peak_kw, dc.battery_temp_max_c = 48.5, 36.0
+    home.type, home.home_cost, home.cost_eur = "AC", True, 2.5
+    pl = [p for p in PLACES if p.id != "p-lake"]
+    lake.place = None
+    charges.sync(db, r, pl, home2.end + 2 * DAY)
+
+    got = client.get("/charges").json()
+    assert [c["start"] for c in got] == [c.start // 1000 for c in (home2, lake, dc, home)]
+    assert got[2] == {
+        "start": dc.start // 1000,
+        "end": dc.end // 1000,
+        "type": "DC",
+        "at_home": False,
+        "place": "Test Station",
+        "battery_kwh": 30.0,
+        "soc_start": 20.0,
+        "soc_end": 95.0,
+        "cost_eur": pytest.approx(0.50 * 30.0 * charges.DEFAULT_LOSS),
+        "price_source": "estimate",
+        "peak_kw": 48.5,
+        "battery_temp_max_c": 36.0,
+    }
+    # In no place: the station's name. No reading: null.
+    assert (got[1]["place"], got[1]["type"]) == ("Test Lake A", "unknown")
+    assert got[1]["peak_kw"] is None and got[1]["battery_temp_max_c"] is None
+    # At home: the meter's cost, or nothing.
+    assert got[3]["at_home"] and got[3]["place"] == "Test Home"
+    assert (got[3]["cost_eur"], got[3]["price_source"]) == (2.5, "home_meter")
+    assert (got[0]["cost_eur"], got[0]["price_source"]) == (None, None)
+    # A receipt shows at once.
+    client.post(f"/charges/{dc.start}/receipt", json={"amount_eur": 9.0, "network_kwh": 32.0})
+    c = client.get("/charges").json()[2]
+    assert (c["cost_eur"], c["price_source"]) == (9.0, "receipt")
+
+    # A receipt for a home charge is kept, but the meter's cost stays.
+    got_price = client.post(
+        f"/charges/{home.start}/receipt", json={"amount_eur": 9.0, "network_kwh": 32.0}
+    ).json()
+    assert (got_price["cost_eur"], got_price["price_source"]) == (2.5, "home_meter")
+    c = client.get("/charges").json()[3]
+    assert (c["cost_eur"], c["price_source"]) == (2.5, "home_meter")
+
+    # Pages join with no gap and no duplicate.
+    seen, before = [], None
+    while page := client.get(
+        "/charges", params={"limit": 3} | ({"before": before} if before else {})
+    ).json():
+        seen += page
+        before = page[-1]["start"]
+    assert [c["start"] for c in seen] == [c["start"] for c in got]
+    # A time in ms is refused, as is a bad limit.
+    assert client.get("/charges", params={"before": dc.start}).status_code == 422
+    assert client.get("/charges", params={"limit": 0}).status_code == 422
+
+
+def test_an_empty_read_keeps_the_home_costs(store):
+    db, r = store
+    home = min(r.charges, key=lambda c: c.start)
+    home.home_cost, home.cost_eur = True, 2.5
+    now = max(c.end for c in r.charges) + 2 * DAY
+    charges.sync(db, r, PLACES, now)
+    before = charges.listing(db, None, 20)
+    assert (before[-1]["cost_eur"], before[-1]["price_source"]) == (2.5, "home_meter")
+    r.charges = []
+    charges.sync(db, r, PLACES, now)
+    assert charges.listing(db, None, 20) == before
+
+
+def test_home_charge_with_a_far_fix_shows_the_home_place(client, data_dir):
+    db = places.open_store(data_dir)
+    with db:
+        db.execute(
+            "INSERT INTO places (id, name, kind, lat, lon, radius_m)"
+            " VALUES ('p-home', 'Test Home', 'home', 0.1, 0.1, 150)"
+        )
+    w = week()
+    r = build(w.trips, w.charges, w.fixes, PLACES, UTC)
+    dc = sorted(r.charges, key=lambda c: c.start)[1]  # GPS says a station
+    dc.home_cost = True
+    r.charges = [dc]
+    # With two homes, the meter is at the one with the lowest id.
+    second = places.Place("p-home2", "Test Home 2", "home", -0.5, -0.5, 150)
+    charges.sync(db, r, [second, *PLACES], dc.end + 2 * DAY)
+    (got,) = client.get("/charges").json()
+    assert got["at_home"] and got["place"] == "Test Home"
+
+
+def test_old_charges_table_gets_the_new_columns(tmp_path):
+    db = sqlite3.connect(places.store_path(tmp_path))
+    db.execute(
+        "CREATE TABLE charges (id INTEGER PRIMARY KEY, end_ts INTEGER NOT NULL,"
+        " battery_kwh REAL, type TEXT NOT NULL, at_home INTEGER NOT NULL, station_id TEXT,"
+        " match TEXT NOT NULL, network_kwh REAL, price_eur_per_kwh REAL, price_source TEXT,"
+        " cost_eur REAL)"
+    )
+    db.execute(
+        "INSERT INTO charges (id, end_ts, type, at_home, match)"
+        " VALUES (1000, 2000, 'AC', 1, 'home')"
+    )
+    db.commit()
+    db.close()
+    for _ in range(2):  # opening it again changes nothing
+        db = places.open_store(tmp_path)
+        (c,) = charges.listing(db, None, 20)
+        db.close()
+    assert c["start"] == 1 and c["peak_kw"] is None and c["place"] is None

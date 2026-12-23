@@ -49,6 +49,8 @@ class Charge:
     soc_start: float | None = None
     soc_end: float | None = None
     place: Place | None = None
+    peak_kw: float | None = None  # highest charge power (homy power_max_kw)
+    battery_temp_max_c: float | None = None  # highest battery temperature
     # filled by price.apply()
     cost_eur: float | None = None  # money paid, when known
     home_cost: bool = False  # the cost comes from the house meter (ioniq_charges)

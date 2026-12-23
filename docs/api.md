@@ -17,7 +17,8 @@ missing or wrong token gets `401`.
 **The car token** is the content of `EVJ_CAR_TOKEN_FILE` (optional). It may
 call only the proxy (`POST /proxy/road`, `POST /proxy/routes`) and these
 GETs: `/places`, `/advice`, `/journeys`, `/journeys/days`,
-`/journeys/{id}/track`, `/upkeep`, `/tyres`, `/health/daily`, `/health/fan`.
+`/journeys/{id}/track`, `/charges`, `/upkeep`, `/tyres`, `/health/daily`,
+`/health/fan`.
 Any other call with it gets `403`. The full token may call everything.
 
 ## Places and routes
@@ -354,6 +355,29 @@ temperature reading in the hour before it is left out.
 `place_id` or `route_id`. The client queues offline and sends later. The first
 post of a `client_id` returns `201`; a repeat returns `200` with the stored
 command and changes nothing.
+
+## Charge list
+
+`GET /charges?before=<s>&limit=<n>` gives the charges of the last recompute,
+home and away, newest first. **Times here are epoch seconds**, not ms.
+
+- `before` (optional): only charges whose `start` is smaller. For the next
+  page, pass the `start` of the last item. `limit`: 1 to 100, default 20.
+- `start`, `end`: the car's stop with the charge, from `ioniq_sessions`. The
+  car can stay plugged in after the charge is done.
+- `type`: `AC`, `DC` or `unknown`. `at_home`: true or false.
+- `place`: the name of the place, else of the station, else `null`.
+- `battery_kwh`, `soc_start`, `soc_end` (BMS %).
+- `cost_eur` and `price_source`: `receipt`, `answer`, `estimate` (away, see
+  [charges.md](charges.md)) or `home_meter` (the cost in `ioniq_charges`,
+  without the preheats inside the charge). Both are `null` when unknown.
+- `peak_kw`: `power_max_kw` of `ioniq_charges`. At home it is the house
+  meter's peak, away the car's own.
+- `battery_temp_max_c`: the highest `temp_max` of `bms/2101` between `start`
+  and `end`. It can include the heat of the drive before the charge.
+
+The last two are `null` when there is no reading: the car often sleeps while
+it charges.
 
 ## Away charges
 

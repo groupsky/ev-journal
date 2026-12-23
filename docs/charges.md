@@ -28,7 +28,7 @@ per battery kWh. #5 uses the price.
   unknown), the place where the trip before it ended decides. A charge that
   the house charger meter recorded (a home row in `ioniq_charges`) is at
   home, whatever GPS says. Home charges are not matched (`home`) and not
-  priced here, and their open questions are deleted.
+  priced by the rules below, and their open questions are deleted.
 - A charge that is gone from homy is deleted, with its open question.
 - The station is the nearest one within **75 m**: `ok`. Two or more within
   75 m: the nearest, marked `unsure`. None: `no station`.
@@ -48,12 +48,17 @@ Best first:
    in EUR, then the network's kWh. A comma also works as the decimal mark.
 3. **Estimate**: the feed's price × the estimated network kWh. AC charges
    use the low end of the site's range, DC and unknown the high end. The
+   type is `charge_type` of `ioniq_sessions`, or `type` of `ioniq_charges`
+   when that is unknown. The
    network kWh = the car's kWh × the loss ratio: the median of network ÷
    battery kWh over all receipts and answers, or 1.10 until there is one.
 
 The `charges` table then has `price_eur_per_kwh` (EUR per **battery** kWh),
 `price_source` (`receipt`, `answer`, `estimate`), `network_kwh` and
 `cost_eur`. A receipt or an answer replaces an estimate at once.
+
+A home charge has only `cost_eur` with `price_source` = `home_meter`: the
+cost from `ioniq_charges`, for the list ([api.md](api.md#charge-list)).
 
 Network kWh ÷ battery kWh is the charging loss at that station.
 
