@@ -413,6 +413,14 @@ def test_charges_list(client, data_dir):
     c = client.get("/charges").json()[2]
     assert (c["cost_eur"], c["price_source"]) == (9.0, "receipt")
 
+    # A receipt for a home charge is kept, but the meter's cost stays.
+    got_price = client.post(
+        f"/charges/{home.start}/receipt", json={"amount_eur": 9.0, "network_kwh": 32.0}
+    ).json()
+    assert (got_price["cost_eur"], got_price["price_source"]) == (2.5, "home_meter")
+    c = client.get("/charges").json()[3]
+    assert (c["cost_eur"], c["price_source"]) == (2.5, "home_meter")
+
     # Pages join with no gap and no duplicate.
     seen, before = [], None
     while page := client.get(

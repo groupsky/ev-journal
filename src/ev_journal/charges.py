@@ -320,10 +320,11 @@ def loss_ratio(db: sqlite3.Connection) -> float:
 
 
 def price(db: sqlite3.Connection, charge_id: int) -> None:
-    """Set the price per battery kWh, its source, the network kWh and the cost."""
+    """Set the price per battery kWh, its source, the network kWh and the cost
+    of an away charge. A home charge keeps the cost of the house meter."""
     c = db.execute(
         "SELECT c.battery_kwh, c.type, s.price_min, s.price_max FROM charges c"
-        " LEFT JOIN stations s ON s.id = c.station_id WHERE c.id = ?",
+        " LEFT JOIN stations s ON s.id = c.station_id WHERE c.id = ? AND c.at_home = 0",
         (charge_id,),
     ).fetchone()
     if c is None:

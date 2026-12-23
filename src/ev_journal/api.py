@@ -228,7 +228,7 @@ class ReceiptIn(BaseModel):
 class ChargePrice(BaseModel):
     charge_id: int
     price_eur_per_kwh: float | None = Field(description="EUR per battery kWh.")
-    price_source: Literal["receipt", "answer", "estimate"] | None
+    price_source: Literal["receipt", "answer", "estimate", "home_meter"] | None
     network_kwh: float | None
     cost_eur: float | None
 

@@ -407,7 +407,8 @@
                 "enum": [
                   "receipt",
                   "answer",
-                  "estimate"
+                  "estimate",
+                  "home_meter"
                 ],
                 "type": "string"
               },
