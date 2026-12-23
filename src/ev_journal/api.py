@@ -776,7 +776,12 @@ def create_app(
 
     r = APIRouter(
         dependencies=[Depends(auth)],
-        responses={401: {"model": Error}, 403: {"model": Error}, 422: {"model": Error}},
+        responses={
+            401: {"model": Error},
+            403: {"model": Error},
+            # With its own text: Python 3.13 renamed this status (#91).
+            422: {"model": Error, "description": "Unprocessable Entity"},
+        },
     )
     nf = {404: {"model": Error}}
 
