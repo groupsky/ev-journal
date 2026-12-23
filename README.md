@@ -6,8 +6,9 @@ prices and charging advice can be made from that data.
 **This is my own setup. Read it, copy it, ask, but there is no support.** It is
 made for one car and one home. It works only with one certain data layout in
 InfluxDB 1.x: the one that my home automation,
-[homy](https://github.com/groupsky/homy), writes. The layout is in
-[docs/design.md](docs/design.md#inputs-all-exist-today). There is no demo data.
+[homy](https://github.com/groupsky/homy), writes. The main inputs are in
+[docs/design.md](docs/design.md#inputs-all-exist-today), and every field it
+reads is in [source.py](src/ev_journal/source.py). There is no demo data.
 
 ## What it does
 
