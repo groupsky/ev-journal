@@ -66,6 +66,7 @@ def compute(s: Settings) -> Result:
     trips, sessions = source.trips(db), source.charges(db)
     if not trips:
         return build([], [], [], pl, ZoneInfo(s.tz), labels=labels)
+    source.charge_details(db, sessions)
     start = min(t.start for t in trips) - 86_400_000
     end = int(time.time() * 1000) + 60_000
     r = build(

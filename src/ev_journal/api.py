@@ -45,6 +45,7 @@ CAR_ROUTES = {
             "/journeys",
             "/journeys/days",
             "/journeys/{journey_id}/track",
+            "/charges",
             "/upkeep",
             "/tyres",
             "/health/daily",
@@ -192,6 +193,30 @@ class Command(BaseModel):
     place_id: str | None
     route_id: str | None
     received_at: int
+
+
+class ChargeItem(BaseModel):
+    start: int = Field(description="Epoch seconds.")
+    end: int = Field(description="Epoch seconds.")
+    type: Literal["AC", "DC", "unknown"]
+    at_home: bool
+    place: str | None = Field(description="The place name, else the station name; null if none.")
+    battery_kwh: float | None = Field(description="kWh into the battery.")
+    soc_start: float | None = Field(description="BMS %.")
+    soc_end: float | None = Field(description="BMS %.")
+    cost_eur: float | None = Field(
+        description="Money paid, or an estimate: see price_source. A home cost is"
+        " without the preheats inside the charge. null when unknown."
+    )
+    price_source: Literal["receipt", "answer", "estimate", "home_meter"] | None
+    peak_kw: float | None = Field(
+        description="Highest charge power: at home on the house meter, away as the car"
+        " logged it. null when the source has none (the car slept)."
+    )
+    battery_temp_max_c: float | None = Field(
+        description="Highest battery temperature the car logged between start and end, °C."
+        " null when it logged none (the car slept)."
+    )
 
 
 class ReceiptIn(BaseModel):
@@ -1254,6 +1279,24 @@ def create_app(
             )
             charges.price(conn, charge_id)
         return charge_price(conn, charge_id)
+
+    @r.get("/charges", response_model=list[ChargeItem])
+    def get_charges(
+        # The upper bound refuses a time in ms.
+        before: int | None = Query(
+            None,
+            ge=0,
+            le=99_999_999_999,
+            description="Only charges that start before this, epoch seconds.",
+        ),
+        limit: int = Query(20, ge=1, le=100),
+        conn=Depends(db),
+    ):
+        """Charges of the last recompute, home and away, newest first, for paging back.
+
+        For the next page, pass the start of the last charge as `before`.
+        """
+        return charges.listing(conn, before, limit)
 
     @r.get("/charges/price-estimate", response_model=PriceEstimate)
     def price_estimate(

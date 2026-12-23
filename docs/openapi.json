@@ -217,6 +217,150 @@
         "title": "AnswerIn",
         "type": "object"
       },
+      "ChargeItem": {
+        "properties": {
+          "at_home": {
+            "title": "At Home",
+            "type": "boolean"
+          },
+          "battery_kwh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "kWh into the battery.",
+            "title": "Battery Kwh"
+          },
+          "battery_temp_max_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Highest battery temperature the car logged between start and end, \u00b0C. null when it logged none (the car slept).",
+            "title": "Battery Temp Max C"
+          },
+          "cost_eur": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Money paid, or an estimate: see price_source. A home cost is without the preheats inside the charge. null when unknown.",
+            "title": "Cost Eur"
+          },
+          "end": {
+            "description": "Epoch seconds.",
+            "title": "End",
+            "type": "integer"
+          },
+          "peak_kw": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Highest charge power: at home on the house meter, away as the car logged it. null when the source has none (the car slept).",
+            "title": "Peak Kw"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The place name, else the station name; null if none.",
+            "title": "Place"
+          },
+          "price_source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "receipt",
+                  "answer",
+                  "estimate",
+                  "home_meter"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Source"
+          },
+          "soc_end": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BMS %.",
+            "title": "Soc End"
+          },
+          "soc_start": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BMS %.",
+            "title": "Soc Start"
+          },
+          "start": {
+            "description": "Epoch seconds.",
+            "title": "Start",
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "AC",
+              "DC",
+              "unknown"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "type",
+          "at_home",
+          "place",
+          "battery_kwh",
+          "soc_start",
+          "soc_end",
+          "cost_eur",
+          "price_source",
+          "peak_kw",
+          "battery_temp_max_c"
+        ],
+        "title": "ChargeItem",
+        "type": "object"
+      },
       "ChargePrice": {
         "properties": {
           "charge_id": {
@@ -2917,6 +3061,93 @@
           }
         },
         "summary": "Get Advice"
+      }
+    },
+    "/charges": {
+      "get": {
+        "description": "Charges of the last recompute, home and away, newest first, for paging back.\n\nFor the next page, pass the start of the last charge as `before`.",
+        "operationId": "get_charges_charges_get",
+        "parameters": [
+          {
+            "description": "Only charges that start before this, epoch seconds.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 99999999999,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only charges that start before this, epoch seconds.",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ChargeItem"
+                  },
+                  "title": "Response Get Charges Charges Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Charges"
       }
     },
     "/charges/price-estimate": {

@@ -149,6 +149,7 @@ def test_car_token_may_call_only_its_routes(tmp_path, data_dir):
     assert c.get("/journeys").status_code == 200
     assert c.get("/journeys/days").status_code == 200
     assert c.get("/journeys/1/track").status_code == 404  # allowed, just unknown
+    assert c.get("/charges").status_code == 200
     assert c.get("/upkeep").status_code == 200
     assert c.get("/tyres").status_code == 200
     assert c.get("/health/fan").status_code == 200
@@ -158,6 +159,7 @@ def test_car_token_may_call_only_its_routes(tmp_path, data_dir):
     assert c.get("/routes").status_code == 403
     assert c.get("/places/suggestions").status_code == 403
     assert c.get("/road-check").status_code == 403
+    assert c.get("/questions").status_code == 403
     assert c.post("/commands", json={}).status_code == 403
     assert c.get("/upkeep/x/log").status_code == 403
 
