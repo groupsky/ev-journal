@@ -451,7 +451,9 @@ def test_home_charge_with_a_far_fix_shows_the_home_place(client, data_dir):
     dc = sorted(r.charges, key=lambda c: c.start)[1]  # GPS says a station
     dc.home_cost = True
     r.charges = [dc]
-    charges.sync(db, r, PLACES, dc.end + 2 * DAY)
+    # With two homes, the meter is at the one with the lowest id.
+    second = places.Place("p-home2", "Test Home 2", "home", -0.5, -0.5, 150)
+    charges.sync(db, r, [second, *PLACES], dc.end + 2 * DAY)
     (got,) = client.get("/charges").json()
     assert got["at_home"] and got["place"] == "Test Home"
 

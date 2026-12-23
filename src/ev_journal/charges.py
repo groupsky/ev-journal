@@ -205,7 +205,8 @@ def sync(db: sqlite3.Connection, r: Result, places: list[Place], now: int) -> No
         at_home = c.home_cost or (here is not None and here.kind == "home")
         sid, how = (None, "home") if at_home else match(pos, stations)
         if at_home and (here is None or here.kind != "home"):
-            here = next((p for p in places if p.kind == "home"), None)
+            # The meter is at the home with the lowest id, as in outputs.home_message.
+            here = min((p for p in places if p.kind == "home"), key=lambda p: p.id, default=None)
         db.execute(
             "INSERT INTO charges (id, end_ts, battery_kwh, type, at_home, station_id, match,"
             " place_id, soc_start, soc_end, peak_kw, battery_temp_max_c)"
