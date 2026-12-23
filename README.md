@@ -1,9 +1,21 @@
 # ev-journal
 
-`ev-journal` turns the car data that [homy](https://github.com/groupsky/homy)
-stores in InfluxDB into trips, journeys and outings, with km, kWh and later a
-price. It writes the results back to InfluxDB (for Grafana) and to MQTT (for
-Home Assistant). The design is in [docs/design.md](docs/design.md).
+For people who log their electric car into InfluxDB and want to see how trips,
+prices and charging advice can be made from that data.
+
+**This is my own setup. Read it, copy it, ask, but there is no support.** It is
+made for one car and one home. It works only with one certain data layout in
+InfluxDB 1.x: the one that my home automation,
+[homy](https://github.com/groupsky/homy), writes. The main inputs are in
+[docs/design.md](docs/design.md#inputs-all-exist-today), and every field it
+reads is in [source.py](src/ev_journal/source.py). There is no demo data.
+
+## What it does
+
+`ev-journal` turns the car data that homy stores in InfluxDB into trips,
+journeys and outings, with km, kWh and a price. It writes the results back to
+InfluxDB (for Grafana) and to MQTT (for Home Assistant). The design is in
+[docs/design.md](docs/design.md).
 
 ## The code is public, the data is not
 
@@ -89,6 +101,16 @@ python3 -m venv .venv && .venv/bin/pip install -e '.[dev]'
 .venv/bin/pytest
 .venv/bin/ruff check . && .venv/bin/ruff format --check .
 ```
+
+## How this project is made
+
+AI agents write most of the code, and other agents review it. A person decides
+what is built and released, and answers for it.
+
+## If you send a change
+
+You may use AI tools. You answer for what you send: understand it, run it and
+keep it small. Say in the pull request which tool wrote a big part.
 
 ## Image
 
