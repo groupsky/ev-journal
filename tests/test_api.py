@@ -1,3 +1,4 @@
+import http.client
 import json
 import sqlite3
 import time
@@ -20,6 +21,13 @@ LAKE = {"name": "Test Lake", "lat": 0.7, "lon": -0.2, "kind": "other", "aliases"
 def test_openapi_file_is_up_to_date():
     # Regenerate with: python -m ev_journal.api > docs/openapi.json
     assert SPEC == json.loads(json.dumps(openapi()))
+
+
+def test_openapi_file_does_not_depend_on_the_python_version(monkeypatch):
+    # Python 3.13 renamed status 422 (#91).
+    for phrase in ("Unprocessable Entity", "Unprocessable Content"):
+        monkeypatch.setitem(http.client.responses, 422, phrase)
+        assert SPEC == json.loads(json.dumps(openapi()))
 
 
 def test_without_token_is_refused(client, data_dir):

@@ -116,3 +116,7 @@ keep it small. Say in the pull request which tool wrote a big part.
 
 CI builds the image on every PR. On `main` it pushes
 `ghcr.io/groupsky/ev-journal:latest` and a tag per commit.
+
+## Licence
+
+[Apache-2.0](LICENSE)
