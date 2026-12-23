@@ -1,12 +1,15 @@
 import json
 import sqlite3
 import time
+from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
+import pytest
 from conftest import SPEC, TOKEN, CheckedClient
+from fastapi import Depends
 from week import PLACES, ms, week
 
-from ev_journal import places
+from ev_journal import api, places
 from ev_journal.api import create_app, openapi
 from ev_journal.journeys import build
 
@@ -424,3 +427,21 @@ def test_next_trip(data_dir):
     assert t["found"] and (t["from"], t["to"], t["sure"]) == ("a", "a", 1.0)
     assert t["start"].endswith("23:59:00+00:00") and t["way"]["support"] == 10
     assert c.get("/next-trip", params={"min_sure": 2}).status_code == 422
+
+
+def test_db_connection_closes_in_another_thread(monkeypatch, data_dir):
+    # FastAPI may run the setup and the teardown of db() in different pool threads (#79).
+    found = {}
+
+    def spy(call):
+        found[call.__name__] = call
+        return Depends(call)
+
+    monkeypatch.setattr(api, "Depends", spy)
+    create_app(places.store_path(data_dir), TOKEN, UTC)
+    gen = found["db"]()
+    with ThreadPoolExecutor(1) as opener, ThreadPoolExecutor(1) as closer:
+        conn = opener.submit(next, gen).result()
+        closer.submit(gen.close).result()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        conn.execute("SELECT 1")

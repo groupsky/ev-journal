@@ -697,7 +697,9 @@ def create_app(
     tyre_rules = tyre_rules or tyres.Rules()
 
     def db():
-        conn = sqlite3.connect(db_path, isolation_level=None)
+        # FastAPI may close it in another pool thread than the one that opened it (#79).
+        # Safe: one request uses the connection at a time.
+        conn = sqlite3.connect(db_path, isolation_level=None, check_same_thread=False)
         conn.row_factory = sqlite3.Row
         try:
             yield conn
