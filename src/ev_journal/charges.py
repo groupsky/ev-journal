@@ -232,10 +232,11 @@ def sync(db: sqlite3.Connection, r: Result, places: list[Place], now: int) -> No
             ),
         )
     # A charge that is at home now (a place was added) is not priced here.
-    db.execute(
-        "UPDATE charges SET network_kwh = NULL, price_eur_per_kwh = NULL, price_source = NULL,"
-        " cost_eur = NULL WHERE at_home = 1"
-    )
+    if ids:  # an empty read keeps the costs, as it keeps the charges
+        db.execute(
+            "UPDATE charges SET network_kwh = NULL, price_eur_per_kwh = NULL,"
+            " price_source = NULL, cost_eur = NULL WHERE at_home = 1"
+        )
     # The cost of a home charge comes from the house charger meter.
     db.executemany(
         "UPDATE charges SET cost_eur = ?, price_source = 'home_meter' WHERE id = ?",

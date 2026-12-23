@@ -54,7 +54,8 @@ def charge_details(db: Influx, charges: list[Charge]) -> None:
     that is not there stays unknown.
     """
     more: dict[int, list[dict]] = {}
-    for r in db.query("SELECT type, power_max_kw FROM ioniq_charges"):
+    # Not only power_max_kw: InfluxDB leaves out a point with none of the fields asked for.
+    for r in db.query("SELECT * FROM ioniq_charges"):
         more.setdefault(int(r["time"]), []).append(r)
     for c in charges:
         for r in more.get(c.start, []):

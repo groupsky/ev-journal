@@ -336,8 +336,11 @@ class FakeInflux:
         self.rows, self.temps = rows, temps
 
     def query(self, q):
-        if "FROM ioniq_charges" in q:
-            return self.rows
+        if m := re.match(r"SELECT (.+) FROM ioniq_charges", q):
+            # Like InfluxDB: a point with no value in a selected field is left out.
+            fields = {"end_ts", "power_max_kw"} if m[1] == "*" else set(m[1].split(", "))
+            fields -= {"type"}  # a tag
+            return [r for r in self.rows if any(r.get(f) is not None for f in fields)]
         t0, t1 = (int(x) for x in re.search(r">= (\d+)ms AND time <= (\d+)ms", q).groups())
         vals = [v for t, v in self.temps if t0 <= t <= t1]
         return [{"time": t0, "m": max(vals)}] if vals else []
@@ -351,7 +354,7 @@ def test_charge_details_fill_only_what_the_source_has():
     )
     db = FakeInflux(
         [
-            {"time": 0, "type": "AC", "power_max_kw": None},
+            {"time": 0, "type": "AC", "end_ts": HOUR, "power_max_kw": None},
             {"time": DAY, "type": "DC", "power_max_kw": 48.5},
             {"time": 2 * DAY, "type": "unknown", "power_max_kw": 7},
         ],
@@ -421,6 +424,19 @@ def test_charges_list(client, data_dir):
     # A time in ms is refused, as is a bad limit.
     assert client.get("/charges", params={"before": dc.start}).status_code == 422
     assert client.get("/charges", params={"limit": 0}).status_code == 422
+
+
+def test_an_empty_read_keeps_the_home_costs(store):
+    db, r = store
+    home = min(r.charges, key=lambda c: c.start)
+    home.home_cost, home.cost_eur = True, 2.5
+    now = max(c.end for c in r.charges) + 2 * DAY
+    charges.sync(db, r, PLACES, now)
+    before = charges.listing(db, None, 20)
+    assert (before[-1]["cost_eur"], before[-1]["price_source"]) == (2.5, "home_meter")
+    r.charges = []
+    charges.sync(db, r, PLACES, now)
+    assert charges.listing(db, None, 20) == before
 
 
 def test_home_charge_with_a_far_fix_shows_the_home_place(client, data_dir):
