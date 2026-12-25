@@ -130,13 +130,19 @@ def outside_temps(db: Influx, start: int, tz: str) -> list[float]:
     return [sum(v) / len(v) for _t, v in sorted(days.items())]
 
 
-def home_costs(db: Influx) -> dict[int, float]:
+def home_costs(db: Influx) -> dict[int, float | None]:
     """Cost of each home charge from ioniq_charges, by charge start (ms).
 
-    Its rows start at the same time as the charge rows of ioniq_sessions.
+    Its rows start at the same time as the charge rows of ioniq_sessions. The
+    cost is None in a row without one (older prices): still a home charge (#89).
     """
-    rows = db.query("SELECT cost_eur FROM ioniq_charges WHERE place = 'home'")
-    return {int(r["time"]): float(r["cost_eur"]) for r in rows if r.get("cost_eur") is not None}
+    out: dict[int, float | None] = {}
+    # Not only cost_eur: InfluxDB leaves out a point with none of the fields asked for.
+    for r in db.query("SELECT * FROM ioniq_charges WHERE place = 'home'"):
+        t, cost = int(r["time"]), _f(r.get("cost_eur"))
+        if cost is not None or t not in out:
+            out[t] = cost
+    return out
 
 
 def meter_minutes(db: Influx, start: int, end: int) -> list[tuple[int, float | None, float | None]]:

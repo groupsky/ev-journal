@@ -53,7 +53,7 @@ class Charge:
     battery_temp_max_c: float | None = None  # highest battery temperature
     # filled by price.apply()
     cost_eur: float | None = None  # money paid, when known
-    home_cost: bool = False  # the cost comes from the house meter (ioniq_charges)
+    home_cost: bool = False  # the house meter recorded it (ioniq_charges), cost or not
 
 
 @dataclass

@@ -2,18 +2,22 @@ import json
 import os
 import re
 import sqlite3
+import time
 from zoneinfo import ZoneInfo
 
 import pytest
 from week import PLACES, week
 
+from ev_journal import __main__ as cli
 from ev_journal import charges, places, source
 from ev_journal.charges import Station, match
 from ev_journal.journeys import Charge, Track, build
+from ev_journal.settings import Settings
 
 UTC = ZoneInfo("UTC")
 HOUR = 3_600_000
 DAY = 24 * HOUR
+MIN = 60_000
 
 # Made-up stations in the test area. [lon, lat] as in GeoJSON.
 FEED = {
@@ -364,6 +368,107 @@ def test_charge_details_fill_only_what_the_source_has():
     assert (asleep.type, asleep.peak_kw, asleep.battery_temp_max_c) == ("AC", None, None)
     assert (dc.type, dc.peak_kw, dc.battery_temp_max_c) == ("DC", 48.5, 36.0)
     assert (known.type, known.peak_kw, known.battery_temp_max_c) == ("AC", 7.0, None)
+
+
+class FakeCar:
+    """Two trips with a charge after each, all with a GPS fix at the DC station.
+
+    rows: the made-up ioniq_charges rows of the charges, by charge number.
+    """
+
+    def __init__(self, rows):
+        t0 = int(time.time() * 1000) // HOUR * HOUR - 4 * DAY
+        self.starts = [t0 + HOUR, t0 + DAY + HOUR]
+        self.rows = [{"time": self.starts[i], **r} for i, r in rows.items()]
+
+    def __call__(self, *_args):  # stands for the Influx class
+        return self
+
+    def query(self, q):
+        if m := re.match(r"SELECT (.+) FROM ioniq_charges(.*)", q):
+            rows = [r for r in self.rows if "'home'" not in m[2] or r["place"] == "home"]
+            if m[1] == "*":
+                return rows
+            # Like InfluxDB: a point with no value in a selected field is left out.
+            fields = m[1].split(", ")
+            return [r for r in rows if any(r.get(f) is not None for f in fields)]
+        if "kind = 'trip'" in q:
+            return [
+                {"time": c - HOUR, "end_ts": c - MIN, "energy_net_kwh": 5.0, "distance_km": 30.0}
+                for c in self.starts
+            ]
+        if "kind = 'charge'" in q:
+            return [
+                {"time": c, "end_ts": c + HOUR, "energy_in_kwh": 10.0, "charge_type": "AC"}
+                for c in self.starts
+            ]
+        if q.startswith("SELECT lat, lon"):
+            lo, hi = (int(x) for x in re.search(r">= (\d+)ms AND time < (\d+)ms", q).groups())
+            fixes = [c - 5 * MIN for c in self.starts]
+            return [{"time": t, "lat": 0.5, "lon": 0.5} for t in fixes if lo <= t < hi]
+        return []
+
+
+@pytest.fixture
+def settings(tmp_path):
+    env = {"EVJ_DATA_DIR": str(tmp_path), "EVJ_INFLUX_URL": "http://test.invalid"}
+    return Settings.from_env(env)
+
+
+def _run(monkeypatch, s, car):
+    """One recompute, as the service does it, without the outputs."""
+    monkeypatch.setattr(cli, "Influx", car)
+    r = cli.compute(s)
+    cli.away(s, r, fetch=Feed())
+    return r
+
+
+# A home row from before the current prices: the meter's kWh, but no cost.
+NO_COST = {"place": "home", "type": "AC", "meter_kwh": 11.0, "cost_eur": None}
+
+
+def test_a_home_row_without_a_cost_makes_a_home_charge(monkeypatch, settings, tmp_path):
+    car = FakeCar({0: NO_COST, 1: {"place": "away", "type": "AC", "battery_kwh": 10.0}})
+    _run(monkeypatch, settings, car)
+    db = places.open_store(tmp_path)
+    old, away = car.starts
+    # At home, with no station, no price and no estimate.
+    assert _row(db, old) == (1, None, "home", None, None, None)
+    # The other charge has no home row: GPS and the station decide, as before.
+    assert _row(db, away)[:4] == (0, "fines:1", "ok", "estimate")
+    listed = {c["start"] * 1000: c for c in charges.listing(db, None, 20)}
+    assert listed[old]["at_home"] is True
+    assert (listed[old]["cost_eur"], listed[old]["price_source"]) == (None, None)
+    assert [q[0] for q in db.execute("SELECT charge_id FROM questions")] == [away]
+
+
+def test_an_old_receipt_is_not_the_cost_of_a_home_charge(monkeypatch, settings, tmp_path):
+    # Before #89 such a charge counted as away, so it could have a receipt.
+    car = FakeCar({})
+    _run(monkeypatch, settings, car)
+    cid = car.starts[0]
+    db = places.open_store(tmp_path)
+    with db:
+        db.execute("INSERT INTO receipts VALUES (?, 9.0, 12.0, NULL, 0)", (cid,))
+        charges.price(db, cid)
+    assert _row(db, cid)[3] == "receipt"
+    car.rows = [{"time": cid, **NO_COST}]
+    r = _run(monkeypatch, settings, car)
+    assert r.charges[0].cost_eur is None
+    c = charges.listing(db, None, 20)[-1]
+    assert (c["at_home"], c["cost_eur"], c["price_source"]) == (True, None, None)
+
+
+def test_home_costs_keeps_the_rows_without_a_cost():
+    car = FakeCar({0: NO_COST, 1: NO_COST | {"cost_eur": 2.5}})
+    assert source.home_costs(car) == {car.starts[0]: None, car.starts[1]: 2.5}
+
+
+def test_dry_run_with_a_home_charge_without_a_cost(monkeypatch, settings, capsys):
+    car = FakeCar({0: NO_COST | {"cost_eur": 2.5}, 1: NO_COST})  # the second trip has a price
+    monkeypatch.setattr(cli, "Influx", car)
+    cli.dry_run(settings)
+    assert "home vs other charges" in capsys.readouterr().out
 
 
 def test_charges_list(client, data_dir):
