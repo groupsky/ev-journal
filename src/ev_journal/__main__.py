@@ -79,7 +79,8 @@ def compute(s: Settings) -> Result:
         labels=labels,
     )
     home = source.home_costs(db)
-    costs = {**away_costs, **home}
+    # A home charge never takes a receipt from when it counted as away (#89).
+    costs = {t: c for t, c in {**away_costs, **home}.items() if c is not None}
     ps, prices, outdoor = preheats(s, db, r, set(home), start, end)
     heating.charge_costs(costs, ps, prices)
     price.apply(r, costs, set(home), ZoneInfo(s.tz))
@@ -716,8 +717,9 @@ def dry_run(s: Settings) -> None:
         home = [c for c in mc if c.home_cost and c.kwh]
         others = len(mc) - len(home)
         check = "-"
-        if home and m.priced_kwh:
-            avg = sum(c.cost_eur for c in home) / sum(c.kwh for c in home)
+        paid = [c for c in home if c.cost_eur is not None]
+        if paid and m.priced_kwh:
+            avg = sum(c.cost_eur for c in paid) / sum(c.kwh for c in paid)
             gap = (m.driving_cost_eur - m.priced_kwh * avg) / (m.priced_kwh * avg) * 100
             check = f"{gap:+.1f} %"
         k100 = f"{m.kwh_per_100km:9.1f}" if m.kwh_per_100km is not None else "        -"

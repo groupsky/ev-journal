@@ -10,7 +10,7 @@ everything.
 - The kWh into the battery: homy's `energy_in_kwh` of the charge.
 - **Home**: the money is `cost_eur` of the `ioniq_charges` row with
   `place = home` and the same start time. Months without a cost there (older
-  prices) count as unknown.
+  prices) count as unknown; the charge is still a home charge.
 - **Away**: the money is the receipt or the owner's answer from the store
   ([charges.md](charges.md)). An estimate is not money paid: until a
   receipt or an answer comes, the charge is unknown.

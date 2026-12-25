@@ -75,7 +75,7 @@ def apply(r: Result, costs: dict[int, float], home: set[int], tz: ZoneInfo) -> f
     """Price every trip, journey and month in r from the whole history.
 
     costs: the money paid per charge start (home and away, when known).
-    home: the starts of the home charges, to learn kWh per %.
+    home: the starts of the home charges, with a cost or not, to learn kWh per %.
     Returns the kWh per % used.
     """
     k = kwh_per_pct(r.charges, home)

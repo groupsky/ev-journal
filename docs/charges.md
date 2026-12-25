@@ -26,9 +26,10 @@ per battery kWh. #5 uses the price.
 - A charge is at home when that position is in a `home` place, even when a
   place of another kind is nearer. When the position is in no place (or
   unknown), the place where the trip before it ended decides. A charge that
-  the house charger meter recorded (a home row in `ioniq_charges`) is at
-  home, whatever GPS says. Home charges are not matched (`home`) and not
-  priced by the rules below, and their open questions are deleted.
+  the house charger meter recorded (a home row in `ioniq_charges`, also one
+  without `cost_eur`) is at home, whatever GPS says. Home charges are not
+  matched (`home`) and not priced by the rules below, and their open
+  questions are deleted.
 - A charge that is gone from homy is deleted, with its open question.
 - The station is the nearest one within **75 m**: `ok`. Two or more within
   75 m: the nearest, marked `unsure`. None: `no station`.
@@ -58,7 +59,9 @@ The `charges` table then has `price_eur_per_kwh` (EUR per **battery** kWh),
 `cost_eur`. A receipt or an answer replaces an estimate at once.
 
 A home charge has only `cost_eur` with `price_source` = `home_meter`: the
-cost from `ioniq_charges`, for the list ([api.md](api.md#charge-list)).
+cost from `ioniq_charges`, for the list ([api.md](api.md#charge-list)). Both
+are `null` when the row has no cost (older prices). A receipt or an answer
+does not fill it.
 
 Network kWh ÷ battery kWh is the charging loss at that station.
 
