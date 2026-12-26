@@ -70,7 +70,8 @@ duplicates. Times are epoch milliseconds. All numbers are floats.
 
 ### `ev_outings` — one row per outing, at its start
 
-`end_ts`, `km`, `kwh` (used), `journeys`.
+`end_ts`, `km`, `kwh` (used), `journeys`. No `kwh` when an `ovms`
+journey in it has none.
 
 ### `ev_month` — one row per month, at its first ms (local time)
 

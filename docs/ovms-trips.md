@@ -74,6 +74,8 @@ leaves out the km without kWh.
   next trip.
 - The charges on the way are not in the journeys. So a stop of over 30 min with
   a fast charge ends an old journey; a live one would go on.
+- A trip over the end of a month counts in the month of its start, as a live one
+  does. The month check then shows that small difference.
 - Gaps: about 3 % of the km are `unlogged`. When the car woke up with a drive,
   the first minutes can be in such a gap.
 
