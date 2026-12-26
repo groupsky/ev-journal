@@ -105,7 +105,8 @@ def summarize(frames: list[dict], tz: ZoneInfo) -> dict[str, dict]:
     out: dict[str, dict] = {}
     for t, km, kwh, kph in pieces(frames):
         day = datetime.fromtimestamp(t / 1000, tz).date().isoformat()
-        band = str(int(kph // BAND_KPH) * BAND_KPH)
+        # Rounded first: a mean of 89.9999… is 90 and starts the next band.
+        band = str(int(round(kph, 3) // BAND_KPH) * BAND_KPH)
         acc = out.setdefault(day, {}).setdefault(band, [0.0, 0.0])
         acc[0] += km
         acc[1] += kwh

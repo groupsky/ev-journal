@@ -133,6 +133,13 @@ def test_a_band_with_too_few_km_is_null():
     assert speed_table({}) == []
 
 
+def test_a_speed_on_the_edge_starts_the_next_band():
+    rows = frames(T0, 30, 100.0, 20.0)
+    for i, r in enumerate(rows):  # uneven times: the mean speed is not exactly 100
+        r["time"] += i * 37 % 101
+    assert [r["speed_from_kph"] for r in speed_table(summarize(rows, UTC))] == [100]
+
+
 def test_only_steady_driving_counts():
     # 30 s from 50 to 110 km/h and back, with a lot of power: nothing is steady.
     wave = frames(T0, 20, lambda s: 80 + 30 * math.sin(s / 30 * math.pi), 40.0)
