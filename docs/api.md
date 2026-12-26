@@ -84,7 +84,8 @@ for scrolling further back.
 `source` is `live`, or `ovms` for a journey from the old exports
 ([ovms-trips.md](ovms-trips.md)). An `ovms` journey has `null` for `charges`,
 `charge_min`, `kwh_charged` and `cost_eur`, and can have `null` for `kwh_used`
-and `drive_min`. `unlogged_km` is the part of `km` that was driven in a gap of
+and `drive_min`. With a stop inside, `waiting_min` is `null` too: a part of the
+stop could be charging. `unlogged_km` is the part of `km` that was driven in a gap of
 that log; it is 0 for a live journey.
 
 - `before` (optional): only journeys whose id (start, ms) is smaller. Without

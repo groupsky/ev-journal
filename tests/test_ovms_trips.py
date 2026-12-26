@@ -74,6 +74,29 @@ def test_a_trip_reaches_to_the_parked_rows(tmp_path):
     assert (t.start, t.end, t.km) == (at("2025-01-10 07:59"), at("2025-01-10 08:06"), 1)
 
 
+def test_a_short_stop_does_not_cut_the_start(tmp_path):
+    speeds = [0, 0, 30, 0, 30, 60, 60, 0]  # a red light before the first km step
+    d = "".join(
+        drow(f"2025-01-10 08:0{i}:00", 100 + max(i - 4, 0) - (i == 7), v)
+        for i, v in enumerate(speeds)
+    )
+    (t,), _ = trips_of(tmp_path, d)
+    assert (t.start, t.end) == (at("2025-01-10 08:01"), at("2025-01-10 08:07"))
+
+
+def test_a_night_in_a_gap_does_not_join_two_days(tmp_path):
+    d1, s1, l1 = drive("2025-01-09", 17, 100, 20, 0.2, 0.1)  # home at 17:20, then no rows
+    d2, s2, l2 = drive("2025-01-10", 8, 121, 20)  # 1 km more in the morning
+    ts, fixes = trips_of(tmp_path, d1 + d2, s1 + s2, l1 + l2)
+    assert [(t.km, t.unlogged) for t in ts] == [(20, False), (1, True), (20, False)]
+    r = build(ovms.journal_trips(ts, 0.3), [], fixes, [HOME, WORK], UTC)
+    assert [(j.km, j.label) for j in r.journeys] == [(20, "commute"), (1, "other"), (20, "commute")]
+    assert [o.km for o in r.outings][0] == 20
+    # A long gap that its km explain is no stop.
+    far = ovms.OldTrip(0, 3 * 60 * MIN, 176, True, 0, 176)
+    assert not ovms.journal_trips([far], 0.3)[0].hides_a_stop
+
+
 def test_unlogged_rise_over_a_gap(tmp_path):
     d = "".join(drow(f"2025-01-10 08:0{i}:00", 100 + i, 60) for i in range(4))
     d += drow("2025-01-10 11:00:00", 250, 0) + drow("2025-01-10 11:01:00", 250, 0)
@@ -91,6 +114,11 @@ def test_unlogged_rise_over_a_gap(tmp_path):
     assert month.kwh_per_100km == pytest.approx(month.kwh_used / 3 * 100)
     alone = journey_item(build(ovms.journal_trips([u], 0.3), [], [], [], UTC).journeys[0])
     assert (alone["km"], alone["drive_min"], alone["kwh_used"]) == (147, None, None)
+    only = build(ovms.journal_trips([u], 0.3), [], [], [], UTC)
+    month = next(x for x in influx_lines(only) if x.startswith("ev_month"))
+    assert "km=147" in month and "kwh_used" not in month  # not 0
+    # Between the two: a stop, and maybe a charge in it.
+    assert journey_item(j)["waiting_min"] is None and alone["waiting_min"] == 0
 
 
 def test_odometer_zero_is_ignored(tmp_path):

@@ -65,7 +65,7 @@ def influx_lines(r: Result) -> list[str]:
                     "end_ts": j.end,
                     "km": j.km,
                     "drive_min": j.drive_min,
-                    "waiting_min": j.waiting_min,
+                    "waiting_min": None if old and j.stops else j.waiting_min,
                     "charge_min": None if old else j.charge_min,
                     "charges": None if old else len(j.charges),
                     "kwh_used": j.kwh_used,
@@ -145,6 +145,8 @@ def influx_lines(r: Result) -> list[str]:
         }
         if m.source == "ovms":  # not known, so null and not 0
             fields |= dict.fromkeys(NO_CHARGES)
+            if m.kwh_per_100km is None:  # no trip with kWh
+                fields["kwh_used"] = None
         out.append(line("ev_month", {}, fields, m.start))
     for p in r.preheats:
         out.append(line("ev_preheat", {"source": p.source}, _preheat_fields(p), p.start))
@@ -204,7 +206,7 @@ def journey_item(j: Journey) -> dict:
         "km": round(j.km, 1),
         "kwh_used": _r(j.kwh_used, 2),
         "drive_min": None if j.drive_min is None else round(j.drive_min),
-        "waiting_min": round(j.waiting_min),
+        "waiting_min": None if old and j.stops else round(j.waiting_min),
         "charge_min": None if old else round(j.charge_min),
         "charges": None if old else len(j.charges),
         "kwh_charged": None if old else round(j.kwh_charged, 2),

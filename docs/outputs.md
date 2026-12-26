@@ -77,7 +77,7 @@ duplicates. Times are epoch milliseconds. All numbers are floats.
 | field | meaning |
 |---|---|
 | `month` | `YYYY-MM` |
-| `source` | `ovms`: only trips of the old exports; no charge, money and preheat fields. Else `live` |
+| `source` | `ovms`: only trips of the old exports; no charge, money and preheat fields. Else `live`. `kwh_used` is then the sum of the trips that have kWh |
 | `trips`, `journeys`, `outings` | counts, by start time |
 | `km`, `kwh_used` | sum over the trips |
 | `kwh_home`, `kwh_away`, `kwh_unknown` | kWh charged, by the place of the charge (unknown: no place) |

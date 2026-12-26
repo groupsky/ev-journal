@@ -354,8 +354,16 @@ def _spans(d_rows: list[dict]) -> list[list]:
             continue
         lo = spans[i - 1][1] if i else 0
         hi = spans[i + 1][0] if i + 1 < len(spans) else len(ts) - 1
-        while s[0] > lo and moving[s[0]] and ts[s[0]] - ts[s[0] - 1] < TRIP_PAUSE_MS:
-            s[0] -= 1
+        first = s[0] + 1
+        for k in range(s[0], lo - 1, -1):
+            if ts[first] - ts[k] >= TRIP_PAUSE_MS:
+                break
+            if moving[k]:
+                first = k
+        # The standing row before it is where the car was parked.
+        if first > lo and ts[first] - ts[first - 1] < TRIP_PAUSE_MS:
+            first -= 1
+        s[0] = first
         last = s[1]
         for k in range(s[1], hi + 1):
             if ts[k] - ts[last] >= TRIP_PAUSE_MS:

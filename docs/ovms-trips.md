@@ -28,12 +28,14 @@ time, each time once, no row with `odometer` = 0.
 2. The odometer moves in steps of 1 km, so the drive begins before the first
    step and goes on after the last one. The rows with `speed` above 0 around
    the steps belong to the trip, and so does the standing row before and after
-   them. With this, 88 % of the trip ends lie within 100 m of where the car
+   them. A stop under 10 min between them does not cut the trip. With this, 88 % of the trip ends lie within 100 m of where the car
    parked; with the last step as the end it was 53 %.
 3. An odometer that is higher after 10 min or more without a row is an
    **`unlogged`** record. It starts at the row before the gap and ends at the
    row after it. Its km count in the day and the month. It has no kWh, no SoC
-   and no temperature, and its time is not driving time.
+   and no temperature, and its time is not driving time. When it is over 30 min
+   longer than its km take at 50 km/h, the car also stood in it, for example a
+   night. It is then a journey of its own, so it never joins two days.
 4. km come from the odometer, not from the GPS: one fix a minute cuts the
    corners (the track is about 7 % shorter).
 5. **kWh = SoC change (BMS %) × kWh per %.** The exports have no kWh counter.
@@ -58,9 +60,11 @@ time, each time once, no row with `odometer` = 0.
   import.
 
 `null` stands for all that the exports do not tell. A journey has no
-`charges`, `charge_min`, `kwh_charged` and `cost_eur`. It has no `kwh_used` when
+`charges`, `charge_min`, `kwh_charged` and `cost_eur`, and no `waiting_min` when
+it has a stop. It has no `kwh_used` when
 one of its trips has none. A month has no kWh charged, no money and no preheat;
-its `kwh_per_100km` leaves out the km without kWh.
+its `kwh_used` is the sum of the trips that have kWh, and its `kwh_per_100km`
+leaves out the km without kWh.
 
 ## Limits
 

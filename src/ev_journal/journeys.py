@@ -14,6 +14,7 @@ from ev_journal.places import Place, place_at
 
 MIN = 60_000
 SPLIT_NOT_CHARGING_MS = 30 * MIN
+UNLOGGED_KPH = 50  # an unlogged record is taken as a drive at this speed; the rest is a stop
 # A fix is used for the position at a trip end only when it is this close in time.
 MAX_FIX_AGE_MS = 10 * MIN
 
@@ -42,6 +43,13 @@ class Trip:
     end_place: Place | None = None
     end_pos: tuple[float, float] | None = None
     fixes: list = field(default_factory=list, repr=False)
+
+    @property
+    def hides_a_stop(self) -> bool:
+        """An unlogged record so long for its km that the car also stood for
+        over 30 min in it, for example a night. When is not known."""
+        drive = (self.km or 0) / UNLOGGED_KPH * 3_600_000
+        return self.unlogged and self.end - self.start - drive > SPLIT_NOT_CHARGING_MS
 
 
 @dataclass
@@ -366,7 +374,8 @@ def build(
             charges=in_stop,
             charge_ms=sum(_overlap(c.start, c.end, s0, s1) for c in in_stop),
         )
-        if stop.splits or t.source != trips[i + 1].source:
+        nxt = trips[i + 1]
+        if stop.splits or t.source != nxt.source or t.hides_a_stop or nxt.hides_a_stop:
             journeys.append(cur)
             cur = Journey(trips=[], stops=[])
         else:

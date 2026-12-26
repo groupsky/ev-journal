@@ -1158,8 +1158,16 @@
             "type": "number"
           },
           "waiting_min": {
-            "title": "Waiting Min",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for an old journey with a stop.",
+            "title": "Waiting Min"
           }
         },
         "required": [
