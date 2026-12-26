@@ -300,7 +300,10 @@ class CapacityMonth(BaseModel):
         description="Estimate: battery kWh per BMS % × 100, the median of the month's home"
         " charges that count. Null under 3 of them."
     )
-    count: int = Field(description="Home charges of the month with a gain of 20 BMS % or more.")
+    count: int = Field(
+        description="Home charges of the month with a gain of 20 BMS % or more and a reading of"
+        " the house charger meter."
+    )
 
 
 class HeatingGroup(BaseModel):

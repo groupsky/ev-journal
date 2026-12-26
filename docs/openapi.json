@@ -233,7 +233,7 @@
             "title": "Capacity Kwh"
           },
           "count": {
-            "description": "Home charges of the month with a gain of 20 BMS % or more.",
+            "description": "Home charges of the month with a gain of 20 BMS % or more and a reading of the house charger meter.",
             "title": "Count",
             "type": "integer"
           },

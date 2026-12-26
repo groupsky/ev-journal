@@ -346,7 +346,7 @@ over the months is the sign to look for.
 per month: `{"month": "YYYY-MM", "capacity_kwh", "count"}`, over the last
 `months` months with this one, oldest first, from the first month with a
 charge that counts. `count` is the number of home charges with a gain of 20 %
-or more; under 3 of them `capacity_kwh` is `null`. Before the first
+or more and a reading of the house charger meter; under 3 of them `capacity_kwh` is `null`. Before the first
 recompute the list is empty.
 
 The first request of a long range reads the history from InfluxDB once and
