@@ -41,12 +41,14 @@ def stats(charges: list[Charge], trips: list[Trip]) -> dict:
 
 
 def overview(r: Result, now: int) -> dict:
-    """All time and the last 30 days before now."""
+    """All time and the last 30 days before now. The old OVMS trips stay out:
+    their charges and prices are not known, and their kWh are a rough value."""
     lo = now - 30 * DAY_MS
+    trips = [t for t in r.trips if t.source == "live"]
     return {
-        "all": stats(r.charges, r.trips),
+        "all": stats(r.charges, trips),
         "last_30d": stats(
             [c for c in r.charges if lo <= c.start < now],
-            [t for t in r.trips if lo <= t.start < now],
+            [t for t in trips if lo <= t.start < now],
         ),
     }

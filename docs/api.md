@@ -59,7 +59,7 @@ the API owns the places.
 Journey ends (stops of more than 30 min) that lie in no place are grouped
 within 100 m. A group with 3 or more visits is a suggestion: position, visits
 and the median local hour of arrival. To name one, `POST /places` at its
-position; it then stops being suggested. Suggestions come from the last
+position; it then stops being suggested. Old OVMS journeys do not count. Suggestions come from the last
 recompute, so they are empty until the first run is done.
 
 ## Journey labels
@@ -77,9 +77,15 @@ the first recompute is done). `null` means "use the computed label". `ev_journey
 newest first. Each item has the same fields as the items of `journeys` in the
 retained MQTT summary (`id`, `start`, `end`, `from`, `to`, `from_place_id`,
 `to_place_id`, `label`, `not_me`, `km`, `kwh_used`, `drive_min`, `waiting_min`, `charge_min`, `charges`,
-`kwh_charged`, `cost_eur`, `outside_temp_c`). `outside_temp_c` is the median
+`kwh_charged`, `cost_eur`, `outside_temp_c`, `source`, `unlogged_km`). `outside_temp_c` is the median
 outside temperature while driving, `null` when none was logged. The MQTT summary holds only the last 10; this is
 for scrolling further back.
+
+`source` is `live`, or `ovms` for a journey from the old exports
+([ovms-trips.md](ovms-trips.md)). An `ovms` journey has `null` for `charges`,
+`charge_min`, `kwh_charged` and `cost_eur`, and can have `null` for `kwh_used`
+and `drive_min`. `unlogged_km` is the part of `km` that was driven in a gap of
+that log; it is 0 for a live journey.
 
 - `before` (optional): only journeys whose id (start, ms) is smaller. Without
   it, the list starts at the newest journey.
@@ -94,7 +100,8 @@ Filters (all optional). They apply together, and together with `before`:
   is inclusive and `before` is exclusive; when both are given, both apply.
   `to` alone jumps to a date: the list starts at the last journey on or
   before it.
-- `with_charge=true|false`: only journeys with a charge, or only without.
+- `with_charge=true|false`: only journeys with a charge, or only without. An
+  `ovms` journey matches neither.
 - `min_km`: only journeys with `km` of at least this value.
 - `place=<place id>`: only journeys that start or end at that place. It
   matches the place id (`from_place_id`, `to_place_id`), not the name, so two
@@ -109,8 +116,8 @@ journeys, newest first: `day` (`YYYY-MM-DD`), `count`, `km`, `kwh_used`,
 (all optional; no paging). A journey counts on the local day of its start, in
 the configured time zone (`EVJ_TZ`), so a day can be 23 or 25 h long on a DST
 change. The totals equal the sum of the `GET /journeys` items for the same
-filters. `cost_eur` is the sum of the journeys that have a price, and `null`
-when none of them has one. A client builds year, month and day headers,
+filters. `cost_eur`, `kwh_used` and `kwh_charged` are the sums of the journeys
+that have a value, and `null` when none of them has one. A client builds year, month and day headers,
 totals and a jump bar from it.
 
 ## Journey track

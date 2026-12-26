@@ -132,7 +132,9 @@ zip per day (cut at 00:00 UTC) with CSV files. They give many more full
 nights at each level, in cold months too. They are kept privately and
 never enter this repo: they hold GPS tracks.
 
-`ev-journal import-ovms DIR` reads every `*.zip` in a folder (with
+The same import reads the trips: [ovms-trips.md](ovms-trips.md).
+
+`ev-journal import-ovms DIR` reads every `*.zip` in a folder and the folders in it (with
 `zipfile`, no unpacking) and writes the charges to the SQLite table
 `ovms_charges`: start, end, hours at power, SoC start and end (BMS %), mean
 `chargepower`, outside and battery temperature at the start, home or away,

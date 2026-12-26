@@ -944,12 +944,28 @@
             "type": "number"
           },
           "kwh_charged": {
-            "title": "Kwh Charged",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when no journey of the day has it.",
+            "title": "Kwh Charged"
           },
           "kwh_used": {
-            "title": "Kwh Used",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when no journey of the day has it.",
+            "title": "Kwh Used"
           }
         },
         "required": [
@@ -967,12 +983,28 @@
         "description": "One journey, the same fields as the items of the MQTT `journeys`.",
         "properties": {
           "charge_min": {
-            "title": "Charge Min",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for an old journey: not known.",
+            "title": "Charge Min"
           },
           "charges": {
-            "title": "Charges",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for an old journey: not known.",
+            "title": "Charges"
           },
           "cost_eur": {
             "anyOf": [
@@ -986,8 +1018,16 @@
             "title": "Cost Eur"
           },
           "drive_min": {
-            "title": "Drive Min",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when none of the driving was logged.",
+            "title": "Drive Min"
           },
           "end": {
             "title": "End",
@@ -1026,12 +1066,28 @@
             "type": "number"
           },
           "kwh_charged": {
-            "title": "Kwh Charged",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null for an old journey: not known.",
+            "title": "Kwh Charged"
           },
           "kwh_used": {
-            "title": "Kwh Used",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when a part of an old journey has none.",
+            "title": "Kwh Used"
           },
           "label": {
             "anyOf": [
@@ -1060,6 +1116,15 @@
             "description": "Median outside temperature while driving, \u00b0C. null when none was logged.",
             "title": "Outside Temp C"
           },
+          "source": {
+            "description": "ovms: from the old OVMS exports.",
+            "enum": [
+              "live",
+              "ovms"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
           "start": {
             "title": "Start",
             "type": "string"
@@ -1087,6 +1152,11 @@
             "description": "Id of the end place; null if none.",
             "title": "To Place Id"
           },
+          "unlogged_km": {
+            "description": "Part of km that was driven in a gap of the old log.",
+            "title": "Unlogged Km",
+            "type": "number"
+          },
           "waiting_min": {
             "title": "Waiting Min",
             "type": "integer"
@@ -1110,7 +1180,9 @@
           "charges",
           "kwh_charged",
           "cost_eur",
-          "outside_temp_c"
+          "outside_temp_c",
+          "source",
+          "unlogged_km"
         ],
         "title": "JourneyItem",
         "type": "object"
@@ -4063,7 +4135,7 @@
             }
           },
           {
-            "description": "true: only journeys with a charge; false: only without.",
+            "description": "true: only journeys with a charge; false: only without. Old OVMS journeys match neither: their charges are not known.",
             "in": "query",
             "name": "with_charge",
             "required": false,
@@ -4076,7 +4148,7 @@
                   "type": "null"
                 }
               ],
-              "description": "true: only journeys with a charge; false: only without.",
+              "description": "true: only journeys with a charge; false: only without. Old OVMS journeys match neither: their charges are not known.",
               "title": "With Charge"
             }
           },
@@ -4238,7 +4310,7 @@
             }
           },
           {
-            "description": "true: only journeys with a charge; false: only without.",
+            "description": "true: only journeys with a charge; false: only without. Old OVMS journeys match neither: their charges are not known.",
             "in": "query",
             "name": "with_charge",
             "required": false,
@@ -4251,7 +4323,7 @@
                   "type": "null"
                 }
               ],
-              "description": "true: only journeys with a charge; false: only without.",
+              "description": "true: only journeys with a charge; false: only without. Old OVMS journeys match neither: their charges are not known.",
               "title": "With Charge"
             }
           },
