@@ -101,6 +101,21 @@ def test_a_long_journey_over_the_row_limit():
     assert len(got) >= 20 and all(T0 <= t <= T0 + 600 * MIN for t, _c in got)
 
 
+def test_a_failed_read_keeps_the_stored_values(db):
+    now = T0 + 5 * DAY
+    fill_temps(db, [journey(T0 + DAY)], lambda a, _b: [(a, 8.0)], now)
+
+    def fail(_a, _b):
+        raise TimeoutError
+
+    js = [journey(T0), journey(T0 + DAY)]
+    with pytest.raises(TimeoutError):
+        fill_temps(db, js, fail, now)
+    assert [j.outside_c for j in js] == [None, 8.0]
+    fill_temps(db, js, lambda a, _b: [(a, 3.0)], now)  # not kept as "none": read again
+    assert js[0].outside_c == 3.0
+
+
 def frames(t: int, minutes: float, kph, kw, step_ms: int = 1500) -> list[dict]:
     """Frames at 350 V. kph and kw: a number, or a function of the seconds."""
     out = []
@@ -131,6 +146,20 @@ def test_a_band_with_too_few_km_is_null():
     (row,) = speed_table(days)
     assert row["kwh_per_100km"] == 20.0
     assert speed_table({}) == []
+
+
+def test_exactly_5_km_is_enough():
+    (row,) = speed_table(summarize(frames(T0, 200 / 60, 90.0, 18.0, step_ms=1000), UTC))
+    assert (row["km"], row["kwh_per_100km"]) == (5.0, 20.0)
+
+
+def test_a_drive_over_midnight_gives_the_same_days_alone_or_together():
+    night = ms("2026-03-03")
+    fr = frames(night - 195_000, 3.5, 92.0, 18.4)
+    both = summarize(fr, UTC)
+    assert list(both) == ["2026-03-02", "2026-03-03"]
+    alone = summarize([r for r in fr if r["time"] < night], UTC)
+    assert alone["2026-03-02"] == both["2026-03-02"]
 
 
 def test_a_speed_on_the_edge_starts_the_next_band():

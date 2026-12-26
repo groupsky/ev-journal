@@ -56,15 +56,24 @@ def fill_temps(
     """Set outside_c of each journey. read(start, end) gives (time, °C). A
     journey that is over for 2 days is read once and kept."""
     have = {(a, b): c for a, b, c in db.execute("SELECT start, end, c FROM journey_temps")}
+    failed = None
     for j in journeys:
         key = (j.start, j.end)
         if key in have:
             j.outside_c = have[key]
             continue
-        j.outside_c = median_c(j, read(j.start, j.end))
+        if failed:  # no more reads in this run, but the kept values still go out
+            continue
+        try:
+            j.outside_c = median_c(j, read(j.start, j.end))
+        except Exception as e:
+            failed = e
+            continue
         if j.end < now - KEEP_AFTER_MS:
             with db:  # one by one: a stopped first run goes on where it was
                 db.execute("INSERT INTO journey_temps VALUES (?, ?, ?)", (*key, j.outside_c))
+    if failed:
+        raise failed
 
 
 def pieces(frames: list[dict]) -> list[tuple[int, float, float, float]]:
@@ -102,14 +111,18 @@ def pieces(frames: list[dict]) -> list[tuple[int, float, float, float]]:
 def summarize(frames: list[dict], tz: ZoneInfo) -> dict[str, dict]:
     """{day: {band: [km, kWh]}}: the steady pieces of each local day by the
     lower edge of their speed band."""
+    by_day: dict[str, list[dict]] = {}
+    for r in frames:  # first by day: a day's row is the same alone or in a longer read
+        day = datetime.fromtimestamp(int(r["time"]) / 1000, tz).date().isoformat()
+        by_day.setdefault(day, []).append(r)
     out: dict[str, dict] = {}
-    for t, km, kwh, kph in pieces(frames):
-        day = datetime.fromtimestamp(t / 1000, tz).date().isoformat()
-        # Rounded first: a mean of 89.9999… is 90 and starts the next band.
-        band = str(int(round(kph, 3) // BAND_KPH) * BAND_KPH)
-        acc = out.setdefault(day, {}).setdefault(band, [0.0, 0.0])
-        acc[0] += km
-        acc[1] += kwh
+    for day, rows in by_day.items():
+        for _t, km, kwh, kph in pieces(rows):
+            # Rounded first: a mean of 89.9999… is 90 and starts the next band.
+            band = str(int(round(kph, 3) // BAND_KPH) * BAND_KPH)
+            acc = out.setdefault(day, {}).setdefault(band, [0.0, 0.0])
+            acc[0] += km
+            acc[1] += kwh
     return out
 
 
@@ -126,7 +139,7 @@ def speed_table(days: dict[str, dict]) -> list[dict]:
             "speed_from_kph": band,
             "speed_to_kph": band + BAND_KPH,
             "km": round(km, 1),
-            "kwh_per_100km": round(kwh / km * 100, 1) if km >= MIN_BAND_KM else None,
+            "kwh_per_100km": round(kwh / km * 100, 1) if round(km, 3) >= MIN_BAND_KM else None,
         }
         for band, (km, kwh) in sorted(total.items())
     ]

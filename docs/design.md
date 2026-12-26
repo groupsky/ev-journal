@@ -238,12 +238,14 @@ outside temperature and the speed do to kWh/100 km.
   of the stops. Both groups read the same sensor. Readings outside −39–60 °C
   are dropped (a wrong frame reads −40). `null` when there is none. A
   journey that ended more than 2 days ago is read once and kept in the SQLite
-  table `journey_temps`.
+  table `journey_temps`. When a read fails, the kept values still go out and
+  the others are `null` until the next run.
 - **kWh/100 km by speed** (`/consumption/speed`), from the `bms/2101` frames
   above 3 km/h: `speed_kph`, and the battery power `hv_a` × `hv_v` (above 0
   is out of the battery).
   - The frames (about one each 1.5 s) are cut into pieces of 10 s. A gap of
-    over 5 s ends a piece without counting it.
+    over 5 s ends a piece without counting it. A stop shorter than that is
+    not seen. No piece goes over midnight.
   - **Steady:** a piece counts when its highest and lowest speed are at most
     5 km/h apart and it ends at most 2 km/h from where it began (one step of
     the value is 1.6 km/h). So speeding up and braking stay out. A slower
