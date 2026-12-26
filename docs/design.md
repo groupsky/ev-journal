@@ -310,8 +310,9 @@ driving?" ([#47](https://github.com/groupsky/ev-journal/issues/47)).
   - **Heater kW**, learned: the battery power at standstill (speed 0,
     ignition on, not on the plug), as means of 10 s. Per 5 °C band of the
     outside temperature: the median with the heater on, minus the median with
-    it off. The off side is one number from all bands, mostly warm days: on
-    cold days the heater is hardly ever off. Standstill with vent air 5 °C or
+    it off on warm days (15 °C or more outside), one number for all bands. In
+    the cold the heater is hardly ever off, and vent air that is not warm yet
+    often means that it has just started. Standstill with vent air 5 °C or
     more below the cabin is left out, because the A/C runs. Each side needs
     10 minutes. A band without them takes the nearest band that has them (the
     colder one of two), and the journey is `rough`.
@@ -319,7 +320,7 @@ driving?" ([#47](https://github.com/groupsky/ev-journal/issues/47)).
     `heat_eur_est` = × the pool price of the trip. The kW are learned again
     on each run, so an old estimate can move a little.
   - `heat_quality` is `none` when under 70 % of the driving time lies between
-    good reads, or when the heater ran and no band has a kW yet.
+    good reads, or when no band has a kW yet.
   - **Limits.** The heater kW comes from standstill; while driving it can
     differ. All that runs more with the heater on (the fan) is in it. The
     battery heater is not in it as such, but when it runs at a standstill it

@@ -102,7 +102,7 @@ class Journey:
     heat_min: float | None = None
     heat_kwh_est: float | None = None
     heat_eur_est: float | None = None
-    heat_quality: str = "none"  # or "ok", "rough"
+    heat_quality: str | None = None  # "ok", "rough" or "none"; None: not computed in this run
 
     @property
     def id(self) -> int:

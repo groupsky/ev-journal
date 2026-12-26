@@ -20,6 +20,7 @@ MAX_GAP_MS = 90_000  # reads further apart say nothing about the time between
 STILL_MS = 10_000  # the standstill power comes in buckets of this length
 MIN_STILL_MIN = 10  # standstill minutes needed with the heater on, and with it off
 MIN_COVER = 0.7  # less of the driving time between good reads: no estimate
+WARM_C = 15.0  # the "heater off" power comes from here up: in the cold, off is often warming up
 COOLING_C = 5.0  # vent air this far below the cabin: the A/C runs
 AIR_C = (-39.0, 90.0)  # -40 is what a wrong frame reads
 
@@ -54,7 +55,7 @@ def summarize(air: list[dict], still: list[dict], tz: ZoneInfo) -> dict[str, dic
 
 def heater_kw(air: list[Air], still: list[tuple[int, float]], delta_c: float) -> dict[int, float]:
     """Heater kW per outside band: the median standstill kW with the heater
-    on in this band, minus the median with it off in all bands. Only bands
+    on in this band, minus the median with it off on warm days. Only bands
     with enough minutes on both sides."""
     times = [a[0] for a in air]
     on: dict[int, list[float]] = {}
@@ -66,7 +67,7 @@ def heater_kw(air: list[Air], still: list[tuple[int, float]], delta_c: float) ->
         _t, outside, delta = air[i - 1]
         if delta >= delta_c:
             on.setdefault(band(outside), []).append(kw)
-        elif delta > -COOLING_C:
+        elif delta > -COOLING_C and outside >= WARM_C:
             off.append(kw)
     need = MIN_STILL_MIN * 60_000 / STILL_MS
     if len(off) < need:
@@ -102,13 +103,14 @@ def on_time(air: list[Air], start: int, end: int, delta_c: float) -> OnTime:
 
 def estimate(j: Journey, air: list[Air], kws: dict[int, float], delta_c: float) -> None:
     """Fill the heat_* fields of a journey."""
+    j.heat_quality = "none"
     parts = [(t, on_time(air, t.start, t.end, delta_c)) for t in j.trips]
     drive_ms = sum(t.end - t.start for t in j.trips)
     if sum(o.covered_ms for _t, o in parts) < MIN_COVER * drive_ms or not drive_ms:
-        return  # heat_quality stays "none"
+        return
     j.heat_min = sum(sum(o.on_ms.values()) for _t, o in parts) / 60_000
-    if j.heat_min and not kws:
-        return  # on, but its power is not learned yet
+    if not kws:
+        return  # not learned yet: a 0 for only the unheated journeys would mislead
     j.heat_quality = "ok"
     kwh, eur = 0.0, 0.0
     for t, o in parts:

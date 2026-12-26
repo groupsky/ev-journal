@@ -57,6 +57,10 @@ def test_heater_kw_per_band_from_standstill():
     hot = reads(T0 + 3 * HOUR, 60, 30.0, -10.0)
     more = still(T0 + 3 * HOUR, 60, 2.0)
     assert cabinheat.heater_kw(air + hot, power + more, D) == {-5: 4.5, 5: 2.5}
+    # In the cold, a heater that has just started is not "off".
+    start = reads(T0 + 3 * HOUR, 60, -3.0, 0.0)
+    more = still(T0 + 3 * HOUR, 60, 5.0)
+    assert cabinheat.heater_kw(air + start, power + more, D) == {-5: 4.5, 5: 2.5}
     # Under 10 min on one side: no kW. The power counts only near a read.
     assert cabinheat.heater_kw(air, power[1:], D) == {5: 2.5}
     assert cabinheat.heater_kw(air, power[:-1], D) == {}
@@ -77,16 +81,16 @@ def test_estimate_ok_rough_and_none():
     j = journey(T0)
     cabinheat.estimate(j, reads(T0, 20, 2.0, 20.0), kws, D)
     assert j.heat_quality == "rough" and j.heat_kwh_est == pytest.approx(1.5)
-    # The heater off: 0, not unknown. It needs no kW.
+    # The heater off: 0, not unknown.
     j = journey(T0)
-    cabinheat.estimate(j, reads(T0, 20, 7.0, 1.0), {}, D)
+    cabinheat.estimate(j, reads(T0, 20, 7.0, 1.0), kws, D)
     assert (j.heat_min, j.heat_kwh_est, j.heat_eur_est, j.heat_quality) == (0, 0, 0, "ok")
     # Reads every 5 min, or in only half of the trip: too few.
     for air in (reads(T0, 20, 7.0, 20.0, 5 * MIN), reads(T0, 10, 7.0, 20.0)):
         j = journey(T0)
         cabinheat.estimate(j, air, kws, D)
         assert (j.heat_min, j.heat_kwh_est, j.heat_quality) == (None, None, "none")
-    # On, but no band has a kW yet.
+    # No band has a kW yet.
     j = journey(T0)
     cabinheat.estimate(j, reads(T0, 20, 7.0, 20.0), {}, D)
     assert (j.heat_min, j.heat_kwh_est, j.heat_quality) == (20.0, None, "none")
@@ -129,7 +133,9 @@ def test_apply_fills_journeys_months_and_outputs():
     kwh = 2.5 / 3
     assert j.heat_kwh_est == pytest.approx(kwh) and m.heat_kwh_est == pytest.approx(kwh)
     assert m.heat_eur_est == pytest.approx(kwh * 0.2)
-    assert bare.heat_quality == old.heat_quality == "none" and bare.heat_kwh_est is None
+    assert bare.heat_quality == "none" and bare.heat_kwh_est is None
+    # Not computed: InfluxDB keeps what it has, the API says none.
+    assert old.heat_quality is None and outputs.journey_item(old)["heat_quality"] == "none"
 
     lines = outputs.influx_lines(r)
     row = next(x for x in lines if x.startswith("ev_journeys") and x.endswith(str(t)))

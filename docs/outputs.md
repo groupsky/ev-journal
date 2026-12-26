@@ -68,7 +68,7 @@ duplicates. Times are epoch milliseconds. All numbers are floats.
 | `start_place`, `end_place` | place ids, when known |
 | `preheat_kwh`, `preheat_eur` | wall kWh and € of the preheats on the plug before it ([design.md](design.md#heating)) |
 | `heat_min`, `heat_kwh_est`, `heat_eur_est` | the cabin heater while driving: minutes on, and an **estimate** of its battery kWh and € ([design.md](design.md#heating)) |
-| `heat_quality` | `ok`; `rough`: the heater power is from another temperature band; `none`: no estimate |
+| `heat_quality` | `ok`; `rough`: the heater power is from another temperature band; `none`: no estimate, do not use a `heat_kwh_est` or `heat_eur_est` that is still there from an older run |
 
 ### `ev_outings` — one row per outing, at its start
 
@@ -92,7 +92,7 @@ journey in it has none.
 | `kwh_per_pct`, `meter_ratio`, `overhead_kwh` | the battery model of the month's home charges ([home-charge.md](home-charge.md#drift)) |
 | `drift_flag` | why a value of the model moved against its 3-month median; empty when none did |
 | `preheat_kwh`, `preheat_eur` | wall kWh and € of the preheats that start in the month ([design.md](design.md#heating)) |
-| `heat_kwh_est`, `heat_eur_est` | the sum of the journeys that have the **estimate**; empty when none has |
+| `heat_kwh_est`, `heat_eur_est` | the sum of the journeys that have the **estimate**; empty when none has. The € are those of the trips with a price |
 
 A field that is empty this run (`null`) is not written, so an old value stays.
 `drift_flag` is always written, so an old flag is cleared.

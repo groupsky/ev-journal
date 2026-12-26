@@ -221,7 +221,7 @@ def journey_item(j: Journey) -> dict:
         "heat_min": _r(j.heat_min, 1),
         "heat_kwh_est": _r(j.heat_kwh_est, 2),
         "heat_eur_est": _r(j.heat_eur_est, 2),
-        "heat_quality": j.heat_quality,
+        "heat_quality": j.heat_quality or "none",
         "source": j.source,
         "unlogged_km": round(j.unlogged_km, 1),
     }
