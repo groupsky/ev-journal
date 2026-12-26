@@ -123,13 +123,44 @@ The car app draws battery health trends from `/health/daily` and
     with quiet frames. `cell_spread_mv_max`: the highest, over all frames.
   - `module_temp_spread_c_max`: the highest `value` of homy's
     `derived/module_temp_spread_c`.
-  - `aux_12v_rest` is always `null`. The old rule used the first 12 V
+  - `soc_gap_pct` ([#98](https://github.com/groupsky/ev-journal/issues/98)):
+    the median of `soc_display` (`bms/2105`, the % on the car's display)
+    − `soc` (`bms/2101`, BMS %) over the day's pairs. A pair is a display
+    reading and the BMS reading nearest to it, at most **10 s** apart: a
+    50 kW charge moves the battery about 0.5 % in that time, one step of
+    both values. One number per day is not enough, because the gap grows
+    with the charge level: about 1 at 38.5 % and 4 at 84.5 %
+    ([forecast.md](forecast.md)). So two days at different levels are not
+    alike, and `soc_gap_pct_high` (pairs at 70 BMS % or more) and
+    `soc_gap_pct_low` (40 or less) are the values to compare over time.
+  - `weakest_cell`, `weakest_cell_share`
+    ([#99](https://github.com/groupsky/ev-journal/issues/99)): from the 96
+    voltages in `cells/1`, `cells/33` and `cells/65` (field `cells`, a JSON
+    list of 32). A set is one reading of each group, at most 10 s apart (they
+    are usually read within 0.3 s), all 96 plausible, with |`hv_a`| below 5 A
+    in the `bms/2101` frame nearest to it, at most 5 s away. One voltage step
+    is 20 mV, so many cells can share the lowest value. **A tie counts for
+    each cell in it.** A set where all 96 are equal says nothing and is left
+    out. The weakest cell is the one that is the lowest in the most sets;
+    the share is that count ÷ the sets. Both are `null` with fewer than 5
+    sets, with a share under 0.5, or when the next cell is less than 0.1
+    behind: then no cell stands out.
+  - The limits of these fields (10 s, 70 and 40 %, 5 sets, 0.5, 0.1) are not
+    checked on the real data yet ([#103](https://github.com/groupsky/ev-journal/issues/103)).
+  - `aux_12v_rest` is always `null`, and so is `aux_12v_night_drop`, the
+    resting value in the evening − the one in the next morning
+    ([#102](https://github.com/groupsky/ev-journal/issues/102)): **no
+    reading is a true resting value.** The old rule used the first 12 V
     reading after a park of at least 6 h. A check across 88 days found
     values on 87 days. Of those, 63 were above 13.5 V, 23 were between
     12.0 and 13.5 V, and 1 was below 12.0 V. The 12 V charger was already
-    on for most of those readings. The field stays in the API for existing
-    clients. A true resting voltage is currently unavailable.
-    [homy#1485](https://github.com/groupsky/homy/issues/1485)
+    on for most of those readings. The readings after the drive are no better:
+    the logger stops about 30 s after the car locks, while the voltage still
+    falls. Of 33 such readings in 45 days, 14 were under 12.2 V with a healthy
+    battery. A value of 13.5 V or less does not prove rest either: the
+    charger also lets the voltage fall to about 12.8 V under load. The fields
+    get values when the car logs a reading while it sleeps
+    ([homy#1485](https://github.com/groupsky/homy/issues/1485)).
   - Fan: per month and `fan_status` step 1–9, the frame count and the median
     `fan_feedback`.
 - **Garbage frames:** a value outside its physical bounds is dropped. Cell
@@ -140,7 +171,9 @@ The car app draws battery health trends from `/health/daily` and
   fan feedback 0–255. The numbers are in `health.py`.
 - **Load and cache:** past days do not change, so each day before yesterday
   is read once, in one call per month (InfluxDB is read day by day inside it, and a day that hits the row limit is read in halves), and kept in the SQLite
-  `health_days` table (a day without car data too, as an empty row).
+  `day_rows` table (a day without car data too, as an empty row). Each row
+  has the version of the rules that made it; when a rule changes, the
+  version goes up and the kept days are made again on the next request.
   Yesterday and today are read on each request and not kept. Raw frames are
   read, not InfluxDB aggregates, so the rules stay in Python and the tests
   check them with made-up frames.

@@ -223,23 +223,31 @@ def _windowed(db: Influx, q: str, start: int, end: int, step: int = DAY) -> list
 
 def health_frames(db: Influx, start: int, end: int):
     """Raw frames for the health series in [start, end), read day by day (#49)."""
-    from ev_journal.health import Frames
+    from ev_journal.health import CELL_GROUPS, Frames
 
     # Keep aux_12v in the query so frames with only this reading still count.
     bms = _windowed(
         db,
-        "SELECT isolation_kohm, cell_max_v, cell_min_v, hv_a, aux_12v, fan_status, fan_feedback"
-        " FROM ioniq WHERE \"group\" = 'bms/2101'",
+        "SELECT soc, isolation_kohm, cell_max_v, cell_min_v, hv_a, aux_12v, fan_status,"
+        " fan_feedback FROM ioniq WHERE \"group\" = 'bms/2101'",
         start,
         end,
     )
-    soh = _windowed(db, "SELECT soh FROM ioniq WHERE \"group\" = 'bms/2105'", start, end)
+    soh = _windowed(
+        db, "SELECT soh, soc_display FROM ioniq WHERE \"group\" = 'bms/2105'", start, end
+    )
     spread = _windowed(
         db, "SELECT value FROM ioniq WHERE \"group\" = 'derived/module_temp_spread_c'", start, end
     )
+    cells = {
+        n: _windowed(db, f"SELECT cells FROM ioniq WHERE \"group\" = 'cells/{n}'", start, end)
+        for n in CELL_GROUPS
+    }
     return Frames(
         bms=[{k: (v if k == "time" else _f(v)) for k, v in r.items()} for r in bms],
-        soh=[(int(r["time"]), _f(r["soh"])) for r in soh],
+        soh=[(int(r["time"]), _f(r.get("soh"))) for r in soh],
+        soc_display=[(int(r["time"]), _f(r.get("soc_display"))) for r in soh],
+        cells={n: [(int(r["time"]), r["cells"]) for r in rows] for n, rows in cells.items()},
         module_spread=[(int(r["time"]), _f(r["value"])) for r in spread],
     )
 

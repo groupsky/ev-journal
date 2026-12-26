@@ -259,8 +259,26 @@ class HealthDay(BaseModel):
     module_temp_spread_c_max: float | None = Field(
         description="The day's highest module temperature spread, °C."
     )
+    soc_gap_pct: float | None = Field(
+        description="Median of the % on the car's display − the BMS %, over the day's pairs of"
+        " readings at most 10 s apart. It grows with the charge level: compare days by the"
+        " high and low values."
+    )
+    soc_gap_pct_high: float | None = Field(description="The same, over pairs at 70 BMS % or more.")
+    soc_gap_pct_low: float | None = Field(description="The same, over pairs at 40 BMS % or less.")
+    weakest_cell: int | None = Field(
+        description="The cell (1–96) that had the lowest voltage most often, at low current."
+        " Null when no cell stands out."
+    )
+    weakest_cell_share: float | None = Field(
+        description="In which share of the day's full cell sets it was the lowest, 0..1."
+    )
     aux_12v_rest: float | None = Field(
         description="Always null because resting 12 V voltage is unavailable."
+    )
+    aux_12v_night_drop: float | None = Field(
+        description="Resting 12 V in the evening − the next morning, V. Always null because"
+        " resting 12 V voltage is unavailable."
     )
 
 

@@ -324,9 +324,18 @@ For the trend charts on the car app's Health tab
 `GET /health/daily?from=YYYY-MM-DD&to=YYYY-MM-DD` gives one row per local day
 with car data, oldest first: `{"day", "soh_max", "isolation_min_kohm",
 "cell_spread_mv", "cell_spread_mv_max", "module_temp_spread_c_max",
-"aux_12v_rest"}`. The `aux_12v_rest` field is always `null`. Other health
-values are `null` on days without a valid reading. `from` after `to`, or
+"soc_gap_pct", "soc_gap_pct_high", "soc_gap_pct_low", "weakest_cell",
+"weakest_cell_share", "aux_12v_rest", "aux_12v_night_drop"}`.
+The two `aux_12v_` fields are always `null`: the car logs no resting 12 V
+value. Other values are `null` on days without a valid reading. `from` after `to`, or
 more than 10 years, gets `422`.
+
+- `soc_gap_pct`: the % on the car's display − the BMS %. It grows with the
+  charge level, so compare days by `soc_gap_pct_high` (70 % or more) and
+  `soc_gap_pct_low` (40 % or less).
+- `weakest_cell` (1–96) had the lowest voltage most often that day, in
+  `weakest_cell_share` (0–1) of the full cell sets. Both are `null` when no
+  cell stands out.
 
 `GET /health/fan?months=12` gives, per month and per `fan_status` step (1–9),
 `{"month": "YYYY-MM", "step", "count", "fan_feedback_median"}`, over the last
