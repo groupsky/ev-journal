@@ -8,7 +8,8 @@ run: read, recompute everything, write to InfluxDB and MQTT once.
 dry-run: read and recompute, print counts per month, what the plug check
   would decide now and the reminders it would send, write nothing.
 import-ovms DIR: read the OVMS daily export zips in DIR and write their
-  charges to the table ovms_charges (#62). It reads InfluxDB for the house
+  charges to the table ovms_charges (#62) and their trips and track points
+  to ovms_trips and ovms_track (#63). It reads InfluxDB for the house
   charger meter and never writes to it. Run it again: the same zips give
   the same rows.
 """
@@ -64,6 +65,7 @@ def compute(s: Settings) -> Result:
     labels = places.all_labels(store)
     away_costs = charges.known_costs(store)
     ovms_rows = ovms.stored(store)
+    old_trips, old_fixes = ovms.stored_trips(store)
     store.close()
     db = Influx(s.influx_url, s.influx_db, s.influx_read_user, s.influx_read_password)
     trips, sessions = source.trips(db), source.charges(db)
@@ -72,16 +74,21 @@ def compute(s: Settings) -> Result:
     source.charge_details(db, sessions)
     start = min(t.start for t in trips) - 86_400_000
     end = int(time.time() * 1000) + 60_000
+    home = source.home_costs(db)
+    # Only the trips before the live log, so none counts twice.
+    first = min(x.start for x in [*trips, *sessions])
+    old_trips = [t for t in old_trips if t.end < first]
+    kpp = price.kwh_per_pct(sessions, set(home))
     r = build(
-        trips,
+        ovms.journal_trips(old_trips, kpp) + trips,
         sessions,
-        source.fixes(db, start, end),
+        [f for f in old_fixes if f[0] < first] + source.fixes(db, start, end),
         pl,
         ZoneInfo(s.tz),
         odometer=source.odometer(db, start, end),
         labels=labels,
+        ovms_odometer=ovms.odometer(old_trips),
     )
-    home = source.home_costs(db)
     # A home charge never takes a receipt from when it counted as away (#89).
     costs = {t: c for t, c in {**away_costs, **home}.items() if c is not None}
     ps, prices, outdoor = preheats(s, db, r, set(home), start, end)
@@ -108,7 +115,7 @@ def outside(s: Settings, db: Influx, r: Result) -> None:
     try:
         consumption.fill_temps(
             store,
-            r.journeys,
+            [j for j in r.journeys if j.source == "live"],  # the old ones have it already
             lambda a, b: source.outside_readings(db, a, b),
             int(time.time() * 1000),
         )
@@ -496,7 +503,13 @@ def plug_check(s: Settings, at: int) -> None:
 
 
 def journey_ends(r: Result) -> list[tuple[int, float, float]]:
-    return [(j.end, *j.trips[-1].end_pos) for j in r.journeys if j.trips[-1].end_pos]
+    """For the place suggestions. The old OVMS journeys stay out: only where
+    the car goes now."""
+    return [
+        (j.end, *j.trips[-1].end_pos)
+        for j in r.journeys
+        if j.trips[-1].end_pos and j.source == "live"
+    ]
 
 
 def journey_fixes(r: Result) -> dict[int, tuple[int, int, list]]:
@@ -505,7 +518,8 @@ def journey_fixes(r: Result) -> dict[int, tuple[int, int, list]]:
 
 
 def way_rows(r: Result) -> list[dict]:
-    """The journeys for the usual way and the next trip (#54)."""
+    """The journeys for the usual way and the next trip (#54). Like the
+    forecast, they do not learn from the old OVMS journeys (#63)."""
     return [
         {
             "start": j.start,
@@ -515,6 +529,7 @@ def way_rows(r: Result) -> list[dict]:
             "not_me": j.not_me,
         }
         for j in r.journeys
+        if j.source == "live"
     ]
 
 
@@ -710,10 +725,11 @@ def print_heating(s: Settings, r: Result) -> None:
         txt = "  ".join("-" if v is None else f"{v:10.2f}" for v in vals)
         lo, hi = g["band_c"]
         print(f"  {lo:+3d}..{hi:+3d}  {g['preheat']!s:5s} {g['count']:4d}  {txt}")
-    if not r.trips:
+    live = [t for t in r.trips if t.source == "live"]
+    if not live:
         return
     db = Influx(s.influx_url, s.influx_db, s.influx_read_user, s.influx_read_password)
-    hs, ms = source.heater(db, r.trips[0].start - source.DAY, int(time.time() * 1000))
+    hs, ms = source.heater(db, live[0].start - source.DAY, int(time.time() * 1000))
     on = heating.heater_on(hs, ms)
     home = [
         (c.start, c.end)
@@ -893,14 +909,19 @@ def dry_run(s: Settings) -> None:
 
 
 def import_ovms(s: Settings, path: Path) -> None:
-    """Read the OVMS export zips in a folder into the store (#62)."""
-    if not any(path.glob("*.zip")):
+    """Read the OVMS export zips in a folder into the store (#62, #63)."""
+    if not ovms.zips(path):
         sys.exit(f"import-ovms: no *.zip in {path}")  # do not wipe the table
     store = places.open_store(s.data_dir)
     try:
         db = Influx(s.influx_url, s.influx_db, s.influx_read_user, s.influx_read_password)
-        cs = ovms.load(path, places.all_places(store), lambda a, b: source.meter_minutes(db, a, b))
+        rows = ovms.read_dir(path)
+        cs = ovms.load(
+            path, places.all_places(store), lambda a, b: source.meter_minutes(db, a, b), rows
+        )
+        ts, fixes = ovms.trips(rows)
         ovms.save(store, cs)
+        ovms.save_trips(store, ts, fixes)
     finally:
         store.close()
     home = [c for c in cs if c.at_home]
@@ -908,6 +929,7 @@ def import_ovms(s: Settings, path: Path) -> None:
         f"ovms charges: {len(cs)}, at home {len(home)},"
         f" matched to the meter {sum(c.meter_kwh is not None for c in home)}"
     )
+    print(f"ovms trips: {sum(not t.unlogged for t in ts)}, unlogged {sum(t.unlogged for t in ts)}")
 
 
 def main() -> None:

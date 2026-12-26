@@ -38,7 +38,9 @@ duplicates. Times are epoch milliseconds. All numbers are floats.
 |---|---|
 | `end_ts` | end time, ms |
 | `km` | distance |
-| `km_source` | `gps` or `homy` |
+| `km_source` | `gps` or `homy`; `odometer` for an `ovms` trip |
+| `source` | `live`, or `ovms` from the old exports ([ovms-trips.md](ovms-trips.md)) |
+| `unlogged` | `true`: km driven in a gap of the old log, with no kWh |
 | `kwh` | net battery kWh used (homy `energy_net_kwh`) |
 | `waiting_sec`, `waiting_kwh` | from homy, when it gives them |
 | `start_place`, `end_place` | place ids, when known |
@@ -58,6 +60,7 @@ duplicates. Times are epoch milliseconds. All numbers are floats.
 | `kwh_used` | sum of trip kWh |
 | `kwh_charged` | kWh into the battery on the way |
 | `trips` | number of trips |
+| `source`, `unlogged_km` | as in [api.md](api.md#journey-list); an `ovms` journey has no charge, waiting and preheat fields |
 | `label` | `commute` or `other` |
 | `cost_eur`, `price_estimated` | the price ([price.md](price.md)) |
 | `label_by_hand` | `true` when the label was set through the API |
@@ -67,13 +70,15 @@ duplicates. Times are epoch milliseconds. All numbers are floats.
 
 ### `ev_outings` — one row per outing, at its start
 
-`end_ts`, `km`, `kwh` (used), `journeys`.
+`end_ts`, `km`, `kwh` (used), `journeys`. No `kwh` when an `ovms`
+journey in it has none.
 
 ### `ev_month` — one row per month, at its first ms (local time)
 
 | field | meaning |
 |---|---|
 | `month` | `YYYY-MM` |
+| `source` | `ovms`: only trips of the old exports; no charge, money and preheat fields. Else `live`. `kwh_used` is then the sum of the trips that have kWh |
 | `trips`, `journeys`, `outings` | counts, by start time |
 | `km`, `kwh_used` | sum over the trips |
 | `kwh_home`, `kwh_away`, `kwh_unknown` | kWh charged, by the place of the charge (unknown: no place) |
@@ -114,7 +119,8 @@ charger meter fallback). Rules: [design.md](design.md#heating).
 ### `ev_track` — track points for Grafana's Geomap
 
 Tag `journey` = the journey id. Fields `lat`, `lon`. The real fixes of the
-journey, thinned to one point per 50 m.
+journey, thinned to one point per 50 m. Not written for `ovms` journeys: the
+API gives their track.
 
 ### Stale rows
 
@@ -151,7 +157,7 @@ Topic `homy/ioniq/journeys`, retained, QoS 1. JSON:
      "from_place_id": "1", "to_place_id": "2",
      "label": "other", "not_me": false, "km": 25.0, "kwh_used": 3.0, "drive_min": 30, "waiting_min": 0,
      "charge_min": 0, "charges": 0, "kwh_charged": 0.0, "cost_eur": null,
-     "outside_temp_c": 8.5}
+     "outside_temp_c": 8.5, "source": "live", "unlogged_km": 0.0}
   ],
   "month": {"month": "2026-01", "km": 624.1, "kwh_used": 36.0, "kwh_home": 23.0,
             "kwh_away": 40.0, "kwh_unknown": 0.0, "journeys": 10, "outings": 4, "commute_km": 99.5,

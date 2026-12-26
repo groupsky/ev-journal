@@ -147,11 +147,17 @@ def kind(dtype: str) -> str:
     return "off" if dtype in ("weekend", "holiday") else "workday"
 
 
+def _skip(r: Result) -> set[int]:
+    """The trips the forecast does not learn from: journeys marked "not me",
+    and the old OVMS trips (#63)."""
+    return {id(t) for j in r.journeys if j.not_me or j.source == "ovms" for t in j.trips}
+
+
 def daily_need(r: Result, tz: ZoneInfo, until: date) -> dict[date, float]:
     """Battery kWh of the trips that start on each local day, up to and
-    including until. Journeys marked "not me" are left out. A day with no
+    including until. Journeys marked "not me" and OVMS trips are left out. A day with no
     trips counts as 0."""
-    skip = {id(t) for j in r.journeys if j.not_me for t in j.trips}
+    skip = _skip(r)
     need: dict[date, float] = {}
     for t in r.trips:
         if id(t) in skip:
@@ -680,7 +686,7 @@ def running_json(a: Advice) -> dict:
 def kwh_per_km(r: Result, now: int, days: int = POOL_DAYS) -> float:
     """Battery kWh per km of the trips in the last days (journeys marked
     "not me" are left out); DEFAULT_KWH_PER_KM when they have no km."""
-    skip = {id(t) for j in r.journeys if j.not_me for t in j.trips}
+    skip = _skip(r)
     since = now - days * 86_400_000
     ts = [t for t in r.trips if id(t) not in skip and t.start >= since and t.km and t.kwh]
     km = sum(t.km for t in ts)

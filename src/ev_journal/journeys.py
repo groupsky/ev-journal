@@ -4,6 +4,7 @@ Times are epoch milliseconds. Rules: docs/design.md, "Four levels".
 """
 
 import bisect
+import statistics
 from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -13,6 +14,7 @@ from ev_journal.places import Place, place_at
 
 MIN = 60_000
 SPLIT_NOT_CHARGING_MS = 30 * MIN
+UNLOGGED_KPH = 50  # an unlogged record is taken as a drive at this speed; the rest is a stop
 # A fix is used for the position at a trip end only when it is this close in time.
 MAX_FIX_AGE_MS = 10 * MIN
 
@@ -26,6 +28,9 @@ class Trip:
     estimated: bool = False  # homy filled the start (start_check = filled)
     waiting_sec: float | None = None
     waiting_kwh: float | None = None
+    source: str = "live"  # or "ovms": from the old exports (ovms.trips), km is set
+    unlogged: bool = False  # ovms: km driven in a gap of the log; no speed, no kWh
+    outside_c: float | None = None  # ovms only; a live journey has Journey.outside_c
     # filled by price.apply()
     cost_eur: float | None = None
     price_eur_per_kwh: float | None = None
@@ -38,6 +43,13 @@ class Trip:
     end_place: Place | None = None
     end_pos: tuple[float, float] | None = None
     fixes: list = field(default_factory=list, repr=False)
+
+    @property
+    def hides_a_stop(self) -> bool:
+        """An unlogged record so long for its km that the car also stood for
+        over 30 min in it, for example a night. When is not known."""
+        drive = (self.km or 0) / UNLOGGED_KPH * 3_600_000
+        return self.unlogged and self.end - self.start - drive > SPLIT_NOT_CHARGING_MS
 
 
 @dataclass
@@ -112,12 +124,25 @@ class Journey:
         return sum(t.km or 0 for t in self.trips)
 
     @property
-    def kwh_used(self) -> float:
+    def source(self) -> str:
+        return self.trips[0].source
+
+    @property
+    def unlogged_km(self) -> float:
+        return sum(t.km or 0 for t in self.trips if t.unlogged)
+
+    @property
+    def kwh_used(self) -> float | None:
+        """None for an OVMS journey with a trip without kWh: a part is not the sum."""
+        if self.source == "ovms" and any(t.kwh is None for t in self.trips):
+            return None
         return sum(t.kwh or 0 for t in self.trips)
 
     @property
-    def drive_min(self) -> float:
-        return sum(t.end - t.start for t in self.trips) / MIN
+    def drive_min(self) -> float | None:
+        """Time in the trips; None when none of it was logged."""
+        logged = [t.end - t.start for t in self.trips if not t.unlogged]
+        return sum(logged) / MIN if logged else None
 
     @property
     def waiting_min(self) -> float:
@@ -163,14 +188,17 @@ class Outing:
         return sum(j.km for j in self.journeys)
 
     @property
-    def kwh(self) -> float:
-        return sum(j.kwh_used for j in self.journeys)
+    def kwh(self) -> float | None:
+        kwh = [j.kwh_used for j in self.journeys]
+        return None if None in kwh else sum(kwh)
 
 
 @dataclass
 class Month:
     start: int  # first ms of the month, local time
     key: str  # "2026-01"
+    source: str = "live"  # "ovms": only trips of the old exports, charges are not known
+    no_kwh_km: float = 0.0  # km of the OVMS trips without kWh
     trips: int = 0
     km: float = 0.0
     kwh_used: float = 0.0
@@ -203,7 +231,8 @@ class Month:
 
     @property
     def kwh_per_100km(self) -> float | None:
-        return self.kwh_used / self.km * 100 if self.km else None
+        km = self.km - self.no_kwh_km
+        return self.kwh_used / km * 100 if km > 0 else None
 
     def eur_per_kwh(self, where: str | None = None) -> float | None:
         """Money paid ÷ kWh into the battery, over the charges with a known cost."""
@@ -291,10 +320,13 @@ def build(
     tz: ZoneInfo,
     odometer: list | None = None,
     labels: list | None = None,
+    ovms_odometer: list | None = None,
 ) -> Result:
     """Build everything from the sessions, the real GPS fixes and the places.
 
-    odometer is a list of (t, km) readings, for the monthly check.
+    odometer is a list of (t, km) readings, for the monthly check;
+    ovms_odometer the same from the old exports, for their months. They stay
+    apart, so the km between the two never count in a month.
     labels is a list of (t, label or None, not_me) set by hand, oldest first.
     A label attaches to the journey that contains its time.
     """
@@ -304,7 +336,9 @@ def build(
 
     for t in trips:
         t.fixes = track.between(t.start, t.end)
-        if len(t.fixes) >= 2:
+        if t.source == "ovms":
+            t.km_source = "odometer"
+        elif len(t.fixes) >= 2:
             t.km, t.km_source = track_km(t.fixes), "gps"
         else:
             t.km, t.km_source = t.km_homy, "homy"
@@ -317,10 +351,12 @@ def build(
             t.end_pos = (last[1], last[2])
             t.end_place = place_at(places, t.end_pos)
     # A charge is at the place where the last trip before it ended.
-    ends = [t.end for t in trips]
+    # The charges are all live, and an OVMS trip ended months before them.
+    live = [t for t in trips if t.source == "live"]
+    ends = [t.end for t in live]
     for c in charges:
         i = bisect.bisect_right(ends, c.start)
-        c.place = trips[i - 1].end_place if i else None
+        c.place = live[i - 1].end_place if i else None
 
     # Journeys: split the trips at the stops that split.
     journeys: list[Journey] = []
@@ -338,7 +374,8 @@ def build(
             charges=in_stop,
             charge_ms=sum(_overlap(c.start, c.end, s0, s1) for c in in_stop),
         )
-        if stop.splits:
+        nxt = trips[i + 1]
+        if stop.splits or t.source != nxt.source or t.hides_a_stop or nxt.hides_a_stop:
             journeys.append(cur)
             cur = Journey(trips=[], stops=[])
         else:
@@ -347,6 +384,8 @@ def build(
         journeys.append(cur)
     for j in journeys:
         j.label = _label(j, tz)
+        temps = [t.outside_c for t in j.trips if t.outside_c is not None]
+        j.outside_c = statistics.median(temps) if temps else None
     # The newest label row inside a journey wins. A label of None means
     # "use the computed one".
     newest = {}
@@ -363,6 +402,8 @@ def build(
     outings: list[Outing] = []
     pending: list[Journey] = []
     for j in journeys:
+        if pending and pending[-1].source != j.source:
+            pending = []  # the months between the old exports and the live log
         pending.append(j)
         if j.end_place is not None and j.end_place.kind == "home":
             outings.append(Outing(journeys=pending))
@@ -376,6 +417,12 @@ def build(
 
     for t in trips:
         m = month(t.start)
+        if not m.trips:
+            m.source = t.source
+        elif t.source == "live":
+            m.source = "live"
+        if t.source == "ovms" and t.kwh is None:
+            m.no_kwh_km += t.km or 0
         m.trips += 1
         m.km += t.km or 0
         m.kwh_used += t.kwh or 0
@@ -396,6 +443,8 @@ def build(
         month(o.start).outings += 1
 
     ms = sorted(months.values(), key=lambda m: m.start)
+    if ovms_odometer:
+        _odometer_check(ms, sorted(ovms_odometer), tz)
     if odometer:
         _odometer_check(ms, sorted(odometer), tz)
     return Result(

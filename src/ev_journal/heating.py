@@ -227,7 +227,7 @@ def journey_rows(r, outdoor: list[tuple[int, float]]) -> list[dict]:
     no_eur = {p.journey for p in r.preheats if p.cost_eur is None}
     out = []
     for j in r.journeys:
-        if j.label != "commute":
+        if j.label != "commute" or j.source != "live":  # OVMS: no preheat is known
             continue
         i = bisect.bisect_right(ts, j.start)
         c = outdoor[i - 1][1] if i and j.start - ts[i - 1] <= 3_600_000 else None

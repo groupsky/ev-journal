@@ -489,16 +489,18 @@ class JourneyItem(BaseModel):
     label: str | None
     not_me: bool
     km: float
-    kwh_used: float
-    drive_min: int
-    waiting_min: int
-    charge_min: int
-    charges: int
-    kwh_charged: float
+    kwh_used: float | None = Field(description="null when a part of an old journey has none.")
+    drive_min: int | None = Field(description="null when none of the driving was logged.")
+    waiting_min: int | None = Field(description="null for an old journey: not known.")
+    charge_min: int | None = Field(description="null for an old journey: not known.")
+    charges: int | None = Field(description="null for an old journey: not known.")
+    kwh_charged: float | None = Field(description="null for an old journey: not known.")
     cost_eur: float | None
     outside_temp_c: float | None = Field(
         description="Median outside temperature while driving, °C. null when none was logged."
     )
+    source: Literal["live", "ovms"] = Field(description="ovms: from the old OVMS exports.")
+    unlogged_km: float = Field(description="Part of km that was driven in a gap of the old log.")
 
 
 class JourneyDay(BaseModel):
@@ -507,8 +509,8 @@ class JourneyDay(BaseModel):
     day: str = Field(description="YYYY-MM-DD in the configured local time zone.")
     count: int
     km: float
-    kwh_used: float
-    kwh_charged: float
+    kwh_used: float | None = Field(description="null when no journey of the day has it.")
+    kwh_charged: float | None = Field(description="null when no journey of the day has it.")
     cost_eur: float | None = Field(description="null when no journey of the day has a price.")
 
 
@@ -520,7 +522,9 @@ class JourneyFilter(BaseModel):
     )
     to: int | None = Field(None, description="Only journeys that start at or before this, ms.")
     with_charge: bool | None = Field(
-        None, description="true: only journeys with a charge; false: only without."
+        None,
+        description="true: only journeys with a charge; false: only without."
+        " Old OVMS journeys match neither: their charges are not known.",
     )
     min_km: float | None = Field(None, description="Only journeys with at least this many km.")
     place: str | None = Field(None, description="Only journeys that start or end at this place id.")
@@ -529,7 +533,10 @@ class JourneyFilter(BaseModel):
         return (
             (self.from_ is None or j["id"] >= self.from_)
             and (self.to is None or j["id"] <= self.to)
-            and (self.with_charge is None or (j["charges"] > 0) == self.with_charge)
+            and (
+                self.with_charge is None
+                or (j["charges"] is not None and (j["charges"] > 0) == self.with_charge)
+            )
             and (self.min_km is None or j["km"] >= self.min_km)
             and (self.place is None or self.place in (j["from_place_id"], j["to_place_id"]))
         )
@@ -1262,18 +1269,22 @@ def create_app(
             if f.keep(j):
                 day = datetime.fromtimestamp(j["id"] / 1000, tz).date().isoformat()
                 days.setdefault(day, []).append(j)
+
+        def total(js: list[dict], key: str) -> float | None:
+            vals = [j[key] for j in js if j[key] is not None]
+            return round(sum(vals), 2) if vals else None
+
         out = []
         for day in sorted(days, reverse=True):
             js = days[day]
-            costs = [j["cost_eur"] for j in js if j["cost_eur"] is not None]
             out.append(
                 JourneyDay(
                     day=day,
                     count=len(js),
                     km=round(sum(j["km"] for j in js), 1),
-                    kwh_used=round(sum(j["kwh_used"] for j in js), 2),
-                    kwh_charged=round(sum(j["kwh_charged"] for j in js), 2),
-                    cost_eur=round(sum(costs), 2) if costs else None,
+                    kwh_used=total(js, "kwh_used"),
+                    kwh_charged=total(js, "kwh_charged"),
+                    cost_eur=total(js, "cost_eur"),
                 )
             )
         return out

@@ -11,6 +11,17 @@ from ev_journal.overview import overview
 from ev_journal.places import Place
 
 TRACK_STEP_M = 50.0
+# The month fields that need charges, prices or preheats. The old exports give none.
+NO_CHARGES = (
+    "kwh_home",
+    "kwh_away",
+    "kwh_unknown",
+    "spent_eur",
+    "driving_cost_eur",
+    "drain_kwh",
+    "preheat_kwh",
+    "preheat_eur",
+)
 
 
 def _pid(p):
@@ -28,6 +39,8 @@ def influx_lines(r: Result) -> list[str]:
                     "end_ts": t.end,
                     "km": t.km,
                     "km_source": t.km_source,
+                    "source": t.source,
+                    "unlogged": t.unlogged,
                     "kwh": t.kwh,
                     "waiting_sec": t.waiting_sec,
                     "waiting_kwh": t.waiting_kwh,
@@ -43,6 +56,7 @@ def influx_lines(r: Result) -> list[str]:
             )
         )
     for j in r.journeys:
+        old = j.source == "ovms"  # its charges are not known: null, not 0
         out.append(
             line(
                 "ev_journeys",
@@ -51,25 +65,29 @@ def influx_lines(r: Result) -> list[str]:
                     "end_ts": j.end,
                     "km": j.km,
                     "drive_min": j.drive_min,
-                    "waiting_min": j.waiting_min,
-                    "charge_min": j.charge_min,
-                    "charges": len(j.charges),
+                    "waiting_min": None if old else j.waiting_min,
+                    "charge_min": None if old else j.charge_min,
+                    "charges": None if old else len(j.charges),
                     "kwh_used": j.kwh_used,
-                    "kwh_charged": j.kwh_charged,
+                    "kwh_charged": None if old else j.kwh_charged,
+                    "source": j.source,
+                    "unlogged_km": j.unlogged_km,
                     "trips": len(j.trips),
                     "cost_eur": j.cost_eur,
                     "price_estimated": j.price_estimated,
                     "label": j.label,
                     "label_by_hand": j.label_by_hand,
                     "not_me": j.not_me,
-                    "preheat_kwh": j.preheat_kwh,
-                    "preheat_eur": j.preheat_eur,
+                    "preheat_kwh": None if old else j.preheat_kwh,
+                    "preheat_eur": None if old else j.preheat_eur,
                     "start_place": _pid(j.start_place),
                     "end_place": _pid(j.end_place),
                 },
                 j.start,
             )
         )
+        if old:  # GET /journeys/{id}/track has it; never changing points need no write each run
+            continue
         for f in thin([p for t in j.trips for p in t.fixes], TRACK_STEP_M):
             out.append(line("ev_track", {"journey": str(j.id)}, {"lat": f[1], "lon": f[2]}, f[0]))
     for o in r.outings:
@@ -96,41 +114,40 @@ def influx_lines(r: Result) -> list[str]:
             )
         )
     for m in r.months:
-        out.append(
-            line(
-                "ev_month",
-                {},
-                {
-                    "month": m.key,
-                    "trips": m.trips,
-                    "km": m.km,
-                    "kwh_used": m.kwh_used,
-                    "kwh_home": m.kwh_home,
-                    "kwh_away": m.kwh_away,
-                    "kwh_unknown": m.kwh_unknown,
-                    "journeys": m.journeys,
-                    "outings": m.outings,
-                    "commute_km": m.commute_km,
-                    "spent_eur": m.spent_eur,
-                    "driving_cost_eur": m.driving_cost_eur,
-                    "drain_kwh": m.drain_kwh,
-                    "eur_per_100km": m.eur_per_100km,
-                    "kwh_per_100km": m.kwh_per_100km,
-                    "eur_per_kwh": m.eur_per_kwh(),
-                    "eur_per_kwh_home": m.eur_per_kwh("home"),
-                    "eur_per_kwh_away": m.eur_per_kwh("away"),
-                    "odo_km": m.odo_km,
-                    "gap_pct": m.gap_pct,
-                    "kwh_per_pct": m.kwh_per_pct,
-                    "meter_ratio": m.meter_ratio,
-                    "overhead_kwh": m.overhead_kwh,
-                    "drift_flag": m.drift_flag,
-                    "preheat_kwh": m.preheat_kwh,
-                    "preheat_eur": m.preheat_eur,
-                },
-                m.start,
-            )
-        )
+        fields = {
+            "month": m.key,
+            "source": m.source,
+            "trips": m.trips,
+            "km": m.km,
+            "kwh_used": m.kwh_used,
+            "kwh_home": m.kwh_home,
+            "kwh_away": m.kwh_away,
+            "kwh_unknown": m.kwh_unknown,
+            "journeys": m.journeys,
+            "outings": m.outings,
+            "commute_km": m.commute_km,
+            "spent_eur": m.spent_eur,
+            "driving_cost_eur": m.driving_cost_eur,
+            "drain_kwh": m.drain_kwh,
+            "eur_per_100km": m.eur_per_100km,
+            "kwh_per_100km": m.kwh_per_100km,
+            "eur_per_kwh": m.eur_per_kwh(),
+            "eur_per_kwh_home": m.eur_per_kwh("home"),
+            "eur_per_kwh_away": m.eur_per_kwh("away"),
+            "odo_km": m.odo_km,
+            "gap_pct": m.gap_pct,
+            "kwh_per_pct": m.kwh_per_pct,
+            "meter_ratio": m.meter_ratio,
+            "overhead_kwh": m.overhead_kwh,
+            "drift_flag": m.drift_flag,
+            "preheat_kwh": m.preheat_kwh,
+            "preheat_eur": m.preheat_eur,
+        }
+        if m.source == "ovms":  # not known, so null and not 0
+            fields |= dict.fromkeys(NO_CHARGES)
+            if m.kwh_per_100km is None:  # no trip with kWh
+                fields["kwh_used"] = None
+        out.append(line("ev_month", {}, fields, m.start))
     for p in r.preheats:
         out.append(line("ev_preheat", {"source": p.source}, _preheat_fields(p), p.start))
     return out
@@ -175,6 +192,7 @@ def _iso(t: int) -> str:
 
 def journey_item(j: Journey) -> dict:
     """One journey as in the MQTT summary and GET /journeys."""
+    old = j.source == "ovms"  # its charges are not known: null, not 0
     return {
         "id": j.id,
         "start": _iso(j.start),
@@ -186,14 +204,16 @@ def journey_item(j: Journey) -> dict:
         "label": j.label,
         "not_me": j.not_me,
         "km": round(j.km, 1),
-        "kwh_used": round(j.kwh_used, 2),
-        "drive_min": round(j.drive_min),
-        "waiting_min": round(j.waiting_min),
-        "charge_min": round(j.charge_min),
-        "charges": len(j.charges),
-        "kwh_charged": round(j.kwh_charged, 2),
+        "kwh_used": _r(j.kwh_used, 2),
+        "drive_min": None if j.drive_min is None else round(j.drive_min),
+        "waiting_min": None if old else round(j.waiting_min),
+        "charge_min": None if old else round(j.charge_min),
+        "charges": None if old else len(j.charges),
+        "kwh_charged": None if old else round(j.kwh_charged, 2),
         "cost_eur": _r(j.cost_eur, 2),
         "outside_temp_c": _r(j.outside_c, 1),
+        "source": j.source,
+        "unlogged_km": round(j.unlogged_km, 1),
     }
 
 
