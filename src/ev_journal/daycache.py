@@ -26,6 +26,7 @@ class DayCache:
     """One series of day rows.
 
     rows(start_ms, end_ms) gives {day: row} of a window; a row is plain JSON.
+    It can read more than the window: other days are left out.
     Raise version when the rules of a series change: the stored days of an
     older version are then made again on the next request.
     """
@@ -47,7 +48,8 @@ class DayCache:
         return int(datetime(d.year, d.month, d.day, tzinfo=self.tz).timestamp() * 1000)
 
     def _read(self, first: date, last: date) -> dict[str, dict]:
-        return self.rows(self._ms(first), self._ms(last + timedelta(days=1)))
+        got = self.rows(self._ms(first), self._ms(last + timedelta(days=1)))
+        return {k: v for k, v in got.items() if first.isoformat() <= k <= last.isoformat()}
 
     def today(self) -> date:
         return datetime.fromtimestamp(self.now(), self.tz).date()
@@ -93,6 +95,5 @@ class DayCache:
             if data:
                 out[key] = json.loads(data)
         if last >= fresh:
-            got = self._read(max(first, fresh), last)
-            out.update({k: v for k, v in got.items() if first.isoformat() <= k <= last.isoformat()})
+            out.update(self._read(max(first, fresh), last))
         return dict(sorted(out.items()))

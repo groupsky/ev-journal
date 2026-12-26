@@ -125,7 +125,7 @@ per local day and wheel, from the `tpms` group (`<wheel>.psi` and
   the median of the other three; then the median of the day. `null` with fewer
   than 5 such readings.
 - Dropped as wrong: a pressure outside 1–4.5 bar, a temperature outside
-  −40–100 °C.
+  −40–100 °C. Such a reading is neither an old value nor a new one.
 - **A set swap** changes all values, and must not look like a leak. Each row
   has `set_id`, the set on at the end of that day by the swap log. On the day
   of a swap (`swap` is true) the readings are of two sets, so all values are

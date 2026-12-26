@@ -270,11 +270,14 @@ def moving_minutes(db: Influx, start: int, end: int) -> list[int]:
 
 def tyre_frames(db: Influx, start: int, end: int):
     """The tyre readings of [start, end) for the day rows (#101). The cold
-    pressure is homy's: derived/tire_<wheel>_bar_coldstart."""
-    from ev_journal.tyredays import WHEELS, Frames
+    pressure is homy's: derived/tire_<wheel>_bar_coldstart. The others are read
+    from a bit before start, so a drive over midnight does not begin again."""
+    from ev_journal.tyredays import LEAD_MS, WHEELS, Frames
+
+    lead = start - LEAD_MS
 
     fields = ", ".join(f'"{w}.psi", "{w}.c"' for w in WHEELS)
-    tpms = _windowed(db, f"SELECT {fields} FROM ioniq WHERE \"group\" = 'tpms'", start, end)
+    tpms = _windowed(db, f"SELECT {fields} FROM ioniq WHERE \"group\" = 'tpms'", lead, end)
     cold = {
         w: _windowed(
             db,
@@ -287,7 +290,7 @@ def tyre_frames(db: Influx, start: int, end: int):
     }
     return Frames(
         tpms=[{k: (v if k == "time" else _f(v)) for k, v in r.items()} for r in tpms],
-        moving=moving_minutes(db, start, end),
+        moving=moving_minutes(db, lead, end),
         cold={w: [(int(r["time"]), _f(r["value"])) for r in rows] for w, rows in cold.items()},
     )
 

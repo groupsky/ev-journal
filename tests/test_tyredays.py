@@ -88,6 +88,44 @@ def test_wrong_frames_are_dropped():
     assert got["cold_bar"] is None and got["temp_c_max"] == 21.0
 
 
+def test_a_wrong_frame_does_not_make_old_values_new():
+    d = "2026-03-02"
+    old, wrong = row(0, 2.7, 40.0), row(0, 0.0, -50.0)
+    for readings in ([old, old, wrong, old, old], [wrong, *[old] * 6]):
+        got = summarize(drive(ms(d, 7), readings), UTC)[d]
+        assert all(got[w] == dict.fromkeys(tyredays.VALUES) for w in WHEELS)
+    new = [row(0, 2.4, 10.0 + i) for i in range(3)]
+    got = summarize(drive(ms(d, 7), [old, wrong, old, *new]), UTC)[d]["fl"]
+    assert got["temp_c_max"] == 12.0 and got["bar_max"] == 2.4
+
+
+def test_a_drive_over_midnight(tmp_path):
+    """The day after midnight is the same, read alone or with the day before."""
+    t = ms("2026-02-09", 23.5)
+    rows = [row(t + i * MIN, *((2.7, 40.0) if not i else (2.5, 20.0))) for i in range(60)]
+
+    class Db:
+        def query(self, q):
+            a, b = (int(x.split("ms")[0]) for x in q.split("time >= ")[1].split(" AND time < "))
+            got = []
+            if "'tpms'" in q or "max(speed_kph)" in q:
+                got = [r for r in rows if a <= r["time"] < b]
+            return got
+
+    places.open_store(tmp_path).close()
+
+    def days(first: int, name: str) -> dict:
+        read = lambda a, b: summarize(source.tyre_frames(Db(), a, b), UTC)  # noqa: E731
+        now = lambda: ms("2026-02-20") / 1000  # noqa: E731
+        c = DayCache(places.store_path(tmp_path), UTC, name, 1, read, now)
+        return c.days(date(2026, 2, first), date(2026, 2, 10))
+
+    both, alone = days(9, "x"), days(10, "y")
+    assert list(both) == ["2026-02-09", "2026-02-10"] and list(alone) == ["2026-02-10"]
+    assert alone["2026-02-10"] == both["2026-02-10"]
+    assert alone["2026-02-10"]["fl"]["temp_c_max"] == 20.0
+
+
 def test_set_swap():
     d = {w: {**dict.fromkeys(tyredays.VALUES), "cold_bar": 2.5} for w in WHEELS}
     days = {f"2026-03-0{i}": d for i in range(1, 6)}

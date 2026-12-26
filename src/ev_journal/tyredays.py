@@ -18,6 +18,7 @@ MIN = 60_000
 DRIVE_GAP_MS = 30 * MIN  # this long without driving ends a drive
 BAR = (1.0, 4.5)  # as homy's ioniq-tpms; a value outside is a wrong frame
 TEMP_C = (-40.0, 100.0)
+LEAD_MS = 180 * MIN  # read this long before a window, for a drive over midnight
 MIN_COMPARE = 5  # warmer_c needs this many readings with all four wheels fresh
 
 
@@ -56,12 +57,12 @@ def driving(fr: Frames) -> list[tuple[int, dict[str, tuple[float, float]]]]:
         now = {}
         for w in WHEELS:
             psi, c = r.get(f"{w}.psi"), r.get(f"{w}.c")
-            if psi is None or c is None:
-                continue
+            bar = None if psi is None else psi / PSI_PER_BAR
+            if not _ok(bar, BAR) or not _ok(c, TEMP_C):
+                continue  # a wrong frame is no new value, and no old one
             if first.setdefault(w, (psi, c)) != (psi, c):
                 fresh.add(w)
-            bar = psi / PSI_PER_BAR
-            if w in fresh and _ok(bar, BAR) and _ok(c, TEMP_C):
+            if w in fresh:
                 now[w] = (bar, c)
         out.append((t, now))
     return out
