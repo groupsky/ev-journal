@@ -241,6 +241,7 @@ def journey_rows(r, outdoor: list[tuple[int, float]]) -> list[dict]:
                 "battery_kwh": j.kwh_used,
                 "eur": None if j.cost_eur is None or j.id in no_eur else j.cost_eur + j.preheat_eur,
                 "km": j.km,
+                "heat_kwh_est": j.heat_kwh_est,
             }
         )
     return out
@@ -255,7 +256,7 @@ def compare(rows: list[dict]) -> list[dict]:
     """Commute journeys by outside temperature band and by group.
 
     rows: one per commute journey: outdoor_c, preheat (bool), preheat_kwh,
-    battery_kwh, eur (preheat + journey, or None), km.
+    battery_kwh, eur (preheat + journey, or None), km, heat_kwh_est.
     """
     by: dict[tuple[int, bool], list[dict]] = {}
     for r in rows:
@@ -268,12 +269,14 @@ def compare(rows: list[dict]) -> list[dict]:
         if len(rs) >= MIN_N:
             eur = [r["eur"] for r in rs if r.get("eur") is not None]
             pre = [r["preheat_kwh"] for r in rs if r.get("preheat_kwh") is not None]
+            heat = [r["heat_kwh_est"] for r in rs if r.get("heat_kwh_est") is not None]
             km = sum(r["km"] or 0 for r in rs)
             g |= {
                 "preheat_kwh": sum(pre) / len(pre) if pre else None,
                 "battery_kwh": sum(r["battery_kwh"] or 0 for r in rs) / len(rs),
                 "eur": sum(eur) / len(eur) if eur else None,
                 "kwh_per_100km": sum(r["battery_kwh"] or 0 for r in rs) / km * 100 if km else None,
+                "heat_kwh_est": sum(heat) / len(heat) if heat else None,
             }
         out.append(g)
     return out

@@ -346,6 +346,11 @@ class HeatingGroup(BaseModel):
     kwh_per_100km: float | None = Field(
         None, description="Journey battery kWh per 100 km. Null under 3 journeys."
     )
+    heat_kwh_est: float | None = Field(
+        None,
+        description="Mean estimated battery kWh of the cabin heater while driving, over the"
+        " journeys that have an estimate. Null under 3 journeys or when none has one.",
+    )
 
 
 class UsualWay(BaseModel):
@@ -498,6 +503,22 @@ class JourneyItem(BaseModel):
     cost_eur: float | None
     outside_temp_c: float | None = Field(
         description="Median outside temperature while driving, °C. null when none was logged."
+    )
+    heat_min: float | None = Field(
+        description="Minutes the cabin heater was on while driving. null when the car sent too"
+        " few air temperatures."
+    )
+    heat_kwh_est: float | None = Field(
+        description="An estimate of the cabin heater's battery kWh while driving: the car gives"
+        " no heater power. null when heat_quality is none."
+    )
+    heat_eur_est: float | None = Field(
+        description="heat_kwh_est × the pool price. null without heat_kwh_est, or when a trip"
+        " with the heater on has no price."
+    )
+    heat_quality: Literal["ok", "rough", "none"] = Field(
+        description="rough: the heater power is from another outside temperature band."
+        " none: no estimate."
     )
     source: Literal["live", "ovms"] = Field(description="ovms: from the old OVMS exports.")
     unlogged_km: float = Field(description="Part of km that was driven in a gap of the old log.")

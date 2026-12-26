@@ -22,11 +22,13 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from ev_journal import (
+    cabinheat,
     charges,
     cleanup,
     consumption,
@@ -99,6 +101,10 @@ def compute(s: Settings) -> Result:
         t = first_trip.get(p.journey)
         p.cost_eur = heating.cost(p, prices, t.price_eur_per_kwh if t else None)
     heating.totals(r, ps, ZoneInfo(s.tz))
+    try:
+        cabin_heat(s, db, r)
+    except Exception as e:  # extra fields: the rest of the run goes on
+        print(f"ev-journal: no heating estimate: {e!r}", file=sys.stderr)
     r.heating_rows = heating.journey_rows(r, outdoor)
     try:
         outside(s, db, r)
@@ -107,6 +113,23 @@ def compute(s: Settings) -> Result:
     home_charge_model(s, db, r, set(home), end, ovms_rows)
     advice(s, db, r, pl)
     return r
+
+
+def cabin_heat(s: Settings, db: Influx, r: Result) -> None:
+    """The cabin heater's kWh and € of each journey, estimated (#48)."""
+    tz = ZoneInfo(s.tz)
+    first = min((j.start for j in r.journeys if j.source == "live"), default=None)
+    if first is None:
+        return
+    days = daycache.DayCache(
+        places.store_path(s.data_dir),
+        tz,
+        "cabin_heat",
+        cabinheat.VERSION,
+        lambda a, b: cabinheat.summarize(*source.cabin_heat_frames(db, a, b), tz),
+    )
+    rows = days.days(datetime.fromtimestamp(first / 1000, tz).date(), days.today())
+    cabinheat.apply(r, rows, s.heat_vent_delta_c, tz)
 
 
 def outside(s: Settings, db: Influx, r: Result) -> None:
@@ -718,10 +741,14 @@ def print_heating(s: Settings, r: Result) -> None:
         f" mean battery kWh {mean([p.battery_kwh for p in ps if p.battery_kwh is not None])}"
     )
     since = int(time.time() * 1000) - 90 * source.DAY
+    live = [j for j in r.journeys if j.source == "live"]
+    quality = {q: sum(j.heat_quality == q for j in live) for q in ("ok", "rough", "none")}
+    kws = ", ".join(f"{b:+d}..{b + heating.BAND_C:+d} °C {kw:.2f}" for b, kw in r.heater_kw.items())
+    print(f"cabin heater estimate: journeys {quality}; heater kW by band: {kws or '-'}")
     print("preheat vs no preheat, commute journeys, last 90 days:")
-    print("  band °C   preheat  n  preheat kWh  battery kWh  kWh/100km")
+    print("  band °C   preheat  n  preheat kWh  battery kWh  kWh/100km  heater kWh est")
     for g in heating.compare([j for j in r.heating_rows if j["start"] >= since]):
-        vals = [g.get(k) for k in ("preheat_kwh", "battery_kwh", "kwh_per_100km")]
+        vals = [g.get(k) for k in ("preheat_kwh", "battery_kwh", "kwh_per_100km", "heat_kwh_est")]
         txt = "  ".join("-" if v is None else f"{v:10.2f}" for v in vals)
         lo, hi = g["band_c"]
         print(f"  {lo:+3d}..{hi:+3d}  {g['preheat']!s:5s} {g['count']:4d}  {txt}")
@@ -747,6 +774,12 @@ def print_heating(s: Settings, r: Result) -> None:
         f"  in {sum(m > 0 for m in pre_on)}/{len(ps)} preheats ({sum(pre_on):.0f} min),"
         f" in {sum(m > 0 for m in ch_on)}/{len(home)} home charges ({sum(ch_on):.0f} min)"
     )
+
+
+def copy_store(src: Path, dst: Path) -> None:
+    for name in ("ev-journal.sqlite", "fines-locations.geojson"):
+        if (src / name).exists():
+            shutil.copy2(src / name, dst / name)
 
 
 def dry_run(s: Settings) -> None:
@@ -875,9 +908,7 @@ def dry_run(s: Settings) -> None:
     # Work on a copy of the store, from the feed cache only: nothing is written
     # anywhere, and the Fines API is not called.
     tmp = Path(tempfile.mkdtemp(prefix="evj-dry-"))
-    for name in ("ev-journal.sqlite", "fines-locations.geojson"):
-        if (s.data_dir / name).exists():
-            shutil.copy2(s.data_dir / name, tmp / name)
+    copy_store(s.data_dir, tmp)
     try:
         print(f"station feed: {away(s, r, tmp, _no_fetch)}")
         db = places.open_store(tmp)
@@ -936,7 +967,10 @@ def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "loop"
     s = Settings.from_env()
     if cmd == "dry-run":
-        dry_run(s)
+        # On a copy: compute() keeps what it reads of finished days in the store.
+        with tempfile.TemporaryDirectory(prefix="evj-dry-") as tmp:
+            copy_store(s.data_dir, Path(tmp))
+            dry_run(replace(s, data_dir=Path(tmp)))
     elif cmd == "run":
         run(s)
     elif cmd == "import-ovms" and len(sys.argv) > 2:

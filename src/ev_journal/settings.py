@@ -45,6 +45,7 @@ class Settings:
     departure: str | None = None
     reserve_pct: float = 10.0
     preheat: bool = False
+    heat_vent_delta_c: float = 8.0  # vent air this far above the cabin: heater on (#48)
     timer_step_min: int = 15
     departures: dict[str, str | None] = field(default_factory=dict)  # day type -> HH:MM
     day_ranges: tuple[tuple[str, date, date], ...] = ()  # (day type, first, last)
@@ -98,6 +99,7 @@ class Settings:
             departure=_hhmm(e.get("EVJ_DEPARTURE") or None),
             reserve_pct=float(e.get("EVJ_RESERVE_PCT", "10")),
             preheat=e.get("EVJ_PREHEAT", "") in ("1", "true", "yes"),
+            heat_vent_delta_c=float(e.get("EVJ_HEAT_VENT_DELTA_C", "8")),
             timer_step_min=_positive(e, "EVJ_TIMER_STEP_MIN", "15"),
             departures={
                 k[len(DEPARTURE_PREFIX) :].lower(): _hhmm(_none(v))

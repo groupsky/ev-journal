@@ -80,6 +80,10 @@ def influx_lines(r: Result) -> list[str]:
                     "not_me": j.not_me,
                     "preheat_kwh": None if old else j.preheat_kwh,
                     "preheat_eur": None if old else j.preheat_eur,
+                    "heat_min": j.heat_min,
+                    "heat_kwh_est": j.heat_kwh_est,
+                    "heat_eur_est": j.heat_eur_est,
+                    "heat_quality": j.heat_quality,
                     "start_place": _pid(j.start_place),
                     "end_place": _pid(j.end_place),
                 },
@@ -142,6 +146,8 @@ def influx_lines(r: Result) -> list[str]:
             "drift_flag": m.drift_flag,
             "preheat_kwh": m.preheat_kwh,
             "preheat_eur": m.preheat_eur,
+            "heat_kwh_est": m.heat_kwh_est,
+            "heat_eur_est": m.heat_eur_est,
         }
         if m.source == "ovms":  # not known, so null and not 0
             fields |= dict.fromkeys(NO_CHARGES)
@@ -212,6 +218,10 @@ def journey_item(j: Journey) -> dict:
         "kwh_charged": None if old else round(j.kwh_charged, 2),
         "cost_eur": _r(j.cost_eur, 2),
         "outside_temp_c": _r(j.outside_c, 1),
+        "heat_min": _r(j.heat_min, 1),
+        "heat_kwh_est": _r(j.heat_kwh_est, 2),
+        "heat_eur_est": _r(j.heat_eur_est, 2),
+        "heat_quality": j.heat_quality or "none",
         "source": j.source,
         "unlogged_km": round(j.unlogged_km, 1),
     }
@@ -245,6 +255,8 @@ def summary(
         "drift_flag": m.drift_flag,
         "preheat_kwh": round(m.preheat_kwh, 2),
         "preheat_eur": round(m.preheat_eur, 2),
+        "heat_kwh_est": _r(m.heat_kwh_est, 2),
+        "heat_eur_est": _r(m.heat_eur_est, 2),
     }
     return {
         "updated": _iso(now),

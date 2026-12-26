@@ -67,6 +67,8 @@ duplicates. Times are epoch milliseconds. All numbers are floats.
 | `not_me` | `true` when marked "not me" through the API |
 | `start_place`, `end_place` | place ids, when known |
 | `preheat_kwh`, `preheat_eur` | wall kWh and € of the preheats on the plug before it ([design.md](design.md#heating)) |
+| `heat_min`, `heat_kwh_est`, `heat_eur_est` | the cabin heater while driving: minutes on, and an **estimate** of its battery kWh and € ([design.md](design.md#heating)) |
+| `heat_quality` | `ok`; `rough`: the heater power is from another temperature band; `none`: no estimate, do not use a `heat_kwh_est` or `heat_eur_est` that is still there from an older run |
 
 ### `ev_outings` — one row per outing, at its start
 
@@ -90,6 +92,7 @@ journey in it has none.
 | `kwh_per_pct`, `meter_ratio`, `overhead_kwh` | the battery model of the month's home charges ([home-charge.md](home-charge.md#drift)) |
 | `drift_flag` | why a value of the model moved against its 3-month median; empty when none did |
 | `preheat_kwh`, `preheat_eur` | wall kWh and € of the preheats that start in the month ([design.md](design.md#heating)) |
+| `heat_kwh_est`, `heat_eur_est` | the sum of the journeys that have the **estimate**; empty when none has. The € are those of the journeys with a price |
 
 A field that is empty this run (`null`) is not written, so an old value stays.
 `drift_flag` is always written, so an old flag is cleared.
@@ -157,14 +160,15 @@ Topic `homy/ioniq/journeys`, retained, QoS 1. JSON:
      "from_place_id": "1", "to_place_id": "2",
      "label": "other", "not_me": false, "km": 25.0, "kwh_used": 3.0, "drive_min": 30, "waiting_min": 0,
      "charge_min": 0, "charges": 0, "kwh_charged": 0.0, "cost_eur": null,
-     "outside_temp_c": 8.5, "source": "live", "unlogged_km": 0.0}
+     "outside_temp_c": 8.5, "heat_min": 12.5, "heat_kwh_est": 0.52, "heat_eur_est": null,
+     "heat_quality": "ok", "source": "live", "unlogged_km": 0.0}
   ],
   "month": {"month": "2026-01", "km": 624.1, "kwh_used": 36.0, "kwh_home": 23.0,
             "kwh_away": 40.0, "kwh_unknown": 0.0, "journeys": 10, "outings": 4, "commute_km": 99.5,
             "spent_eur": 0.0, "driving_cost_eur": 0.0, "eur_per_100km": null,
             "kwh_per_100km": 5.8, "eur_per_kwh": null, "eur_per_kwh_home": null,
             "eur_per_kwh_away": null, "drift_flag": "", "preheat_kwh": 2.1,
-            "preheat_eur": 0.4},
+            "preheat_eur": 0.4, "heat_kwh_est": 5.2, "heat_eur_est": 1.0},
   "overview": {
     "all": {"eur_per_kwh": 0.2, "eur_per_kwh_home": 0.2, "eur_per_kwh_away": null,
             "eur_per_100km": 4.0, "kwh_per_100km": 20.0, "charges_no_cost": 0, "trips_no_price": 2},

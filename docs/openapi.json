@@ -877,6 +877,18 @@
             "description": "Mean \u20ac of preheat + journey. Null under 3 journeys or no price.",
             "title": "Eur"
           },
+          "heat_kwh_est": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Mean estimated battery kWh of the cabin heater while driving, over the journeys that have an estimate. Null under 3 journeys or when none has one.",
+            "title": "Heat Kwh Est"
+          },
           "kwh_per_100km": {
             "anyOf": [
               {
@@ -1056,6 +1068,52 @@
             "description": "Id of the start place; null if none.",
             "title": "From Place Id"
           },
+          "heat_eur_est": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "heat_kwh_est \u00d7 the pool price. null without heat_kwh_est, or when a trip with the heater on has no price.",
+            "title": "Heat Eur Est"
+          },
+          "heat_kwh_est": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "An estimate of the cabin heater's battery kWh while driving: the car gives no heater power. null when heat_quality is none.",
+            "title": "Heat Kwh Est"
+          },
+          "heat_min": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Minutes the cabin heater was on while driving. null when the car sent too few air temperatures.",
+            "title": "Heat Min"
+          },
+          "heat_quality": {
+            "description": "rough: the heater power is from another outside temperature band. none: no estimate.",
+            "enum": [
+              "ok",
+              "rough",
+              "none"
+            ],
+            "title": "Heat Quality",
+            "type": "string"
+          },
           "id": {
             "description": "The journey id (its start, ms).",
             "title": "Id",
@@ -1189,6 +1247,10 @@
           "kwh_charged",
           "cost_eur",
           "outside_temp_c",
+          "heat_min",
+          "heat_kwh_est",
+          "heat_eur_est",
+          "heat_quality",
           "source",
           "unlogged_km"
         ],
