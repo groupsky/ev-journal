@@ -93,7 +93,10 @@ def compute(s: Settings) -> Result:
         p.cost_eur = heating.cost(p, prices, t.price_eur_per_kwh if t else None)
     heating.totals(r, ps, ZoneInfo(s.tz))
     r.heating_rows = heating.journey_rows(r, outdoor)
-    outside(s, db, r)
+    try:
+        outside(s, db, r)
+    except Exception as e:  # one extra field: the rest of the run goes on
+        print(f"ev-journal: no outside temperature of the journeys: {e!r}", file=sys.stderr)
     home_charge_model(s, db, r, set(home), end, ovms_rows)
     advice(s, db, r, pl)
     return r

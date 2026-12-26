@@ -19,6 +19,7 @@ VERSION = 1  # of the speed days: raise it when a rule changes
 MAX_GAP_MS = 5_000  # frames further apart are not one piece
 PIECE_MS = 10_000
 STEADY_KPH = 5.0  # in a piece the speed moves at most this much
+DRIFT_KPH = 2.0  # and ends this close to where it began (one step is 1.6)
 BAND_KPH = 10
 MIN_BAND_KM = 5.0
 SPEED_KPH = (0.0, 200.0)
@@ -87,7 +88,8 @@ def pieces(frames: list[dict]) -> list[tuple[int, float, float, float]]:
         elif rows[k][0] - rows[i][0] >= PIECE_MS:
             part = rows[i : k + 1]
             speeds = [v for _t, v, _kw in part]
-            if max(speeds) - min(speeds) <= STEADY_KPH:
+            drift = abs(speeds[-1] - speeds[0])
+            if max(speeds) - min(speeds) <= STEADY_KPH and drift <= DRIFT_KPH:
                 km = kwh = 0.0
                 for (t0, v0, p0), (t1, v1, p1) in zip(part, part[1:], strict=False):
                     h = (t1 - t0) / 3_600_000

@@ -83,10 +83,22 @@ def test_the_temperature_of_an_old_journey_is_read_once(db):
 def test_outside_readings_ask_both_groups():
     class Db:
         def query(self, q):
-            assert f"time >= {T0}ms AND time <= {T0 + MIN}ms" in q
+            assert f"time >= {T0}ms AND time < {T0 + MIN + 1}ms" in q
             return [{"time": T0, "c": 7}] if "outdoor_c" in q else [{"time": T0 + 1, "c": None}]
 
     assert source.outside_readings(Db(), T0, T0 + MIN) == [(T0, 7.0), (T0 + 1, None)]
+
+
+def test_a_long_journey_over_the_row_limit():
+    class Db:
+        def query(self, q):
+            a, b = (int(x.split("ms")[0]) for x in q.split("time >= ")[1].split(" AND time < "))
+            if b - a > 60 * MIN:
+                raise RuntimeError("InfluxDB returned a partial result (row limit)")
+            return [{"time": a, "c": 5.0}]
+
+    got = source.outside_readings(Db(), T0, T0 + 600 * MIN)
+    assert len(got) >= 20 and all(T0 <= t <= T0 + 600 * MIN for t, _c in got)
 
 
 def frames(t: int, minutes: float, kph, kw, step_ms: int = 1500) -> list[dict]:
@@ -131,6 +143,9 @@ def test_only_steady_driving_counts():
     brake = frames(T0, 30, lambda s: 90.0 if not 600 <= s < 606 else 60.0, 18.0)
     lost = len(pieces(flat)) - len(pieces(brake))
     assert 1 <= lost <= 3
+    # Slow speeding up (20 km/h in a minute) and hard braking, again and again.
+    saw = frames(T0, 30, lambda s: 80 + min(s % 68, 60) / 3 - max(s % 68 - 60, 0) * 2.5, 25.0)
+    assert len(pieces(saw)) < 0.1 * len(pieces(flat))
     # Speed in 1 mph steps is steady.
     steps = frames(T0, 30, lambda s: 90.12 if int(s) % 2 else 91.73, 18.0)
     assert len(pieces(steps)) == len(pieces(flat))

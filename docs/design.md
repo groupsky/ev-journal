@@ -245,8 +245,10 @@ outside temperature and the speed do to kWh/100 km.
   - The frames (about one each 1.5 s) are cut into pieces of 10 s. A gap of
     over 5 s ends a piece without counting it.
   - **Steady:** a piece counts when its highest and lowest speed are at most
-    5 km/h apart. So speeding up and braking stay out. What is left of a slow
-    change of speed goes both ways and cancels over many km; so do hills.
+    5 km/h apart and it ends at most 2 km/h from where it began (one step of
+    the value is 1.6 km/h). So speeding up and braking stay out. A slower
+    change still counts: when a driver speeds up gently and brakes harder,
+    the table reads a little high. Hills cancel over many km.
   - Km and kWh are summed over each piece. It goes into the 10 km/h band of
     its mean speed.
   - A band needs 5 km, else `kwh_per_100km` is `null`.

@@ -330,10 +330,8 @@ def outside_readings(db: Influx, start: int, end: int) -> list[tuple[int, float 
     groups read the same sensor (#97)."""
     out = []
     for group, field in (("hvac", "outdoor_c"), ("ambient", "c")):
-        rows = db.query(
-            f"SELECT {field} AS c FROM ioniq WHERE \"group\" = '{group}'"
-            f" AND time >= {start}ms AND time <= {end}ms"
-        )
+        q = f"SELECT {field} AS c FROM ioniq WHERE \"group\" = '{group}'"
+        rows = _windowed(db, q, start, end + 1)
         out += [(int(r["time"]), _f(r["c"])) for r in rows]
     return out
 
