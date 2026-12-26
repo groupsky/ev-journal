@@ -25,7 +25,18 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from ev_journal import charges, forecast, heating, homecharge, proxy, tyredays, tyres, upkeep, ways
+from ev_journal import (
+    charges,
+    consumption,
+    forecast,
+    heating,
+    homecharge,
+    proxy,
+    tyredays,
+    tyres,
+    upkeep,
+    ways,
+)
 from ev_journal import places as store
 from ev_journal.geo import dist_m
 
@@ -53,6 +64,7 @@ CAR_ROUTES = {
             "/health/daily",
             "/health/fan",
             "/health/capacity",
+            "/consumption/speed",
         )
     ),
 }
@@ -306,6 +318,16 @@ class CapacityMonth(BaseModel):
     )
 
 
+class SpeedBand(BaseModel):
+    speed_from_kph: int
+    speed_to_kph: int = Field(description="Not included: the next band begins here.")
+    km: float = Field(description="Km at a steady speed in this band.")
+    kwh_per_100km: float | None = Field(
+        description="Battery kWh per 100 km, with heating and all else the battery feeds."
+        " Null under 5 km."
+    )
+
+
 class HeatingGroup(BaseModel):
     band_c: list[int] = Field(
         description="Outside temperature band at the journey start, [low, high) °C."
@@ -474,6 +496,9 @@ class JourneyItem(BaseModel):
     charges: int
     kwh_charged: float
     cost_eur: float | None
+    outside_temp_c: float | None = Field(
+        description="Median outside temperature while driving, °C. null when none was logged."
+    )
 
 
 class JourneyDay(BaseModel):
@@ -764,6 +789,7 @@ def create_app(
     routes_proxy: Callable[[tuple, tuple, int | None], dict] | None = None,
     limit: proxy.RateLimit | None = None,
     tyre_days: Callable[[date, date], dict[str, dict]] = lambda _a, _b: {},
+    speed_days: Callable[[date, date], dict[str, dict]] = lambda _a, _b: {},
     home_charges: Callable[[], list[homecharge.HomeCharge]] = list,
 ) -> FastAPI:
     """stops gives the (t, lat, lon) of journey ends from the last recompute,
@@ -784,7 +810,8 @@ def create_app(
     (origin, destination, departure ms); None: no key, 503. limit counts
     the proxy calls per token (#70). tyre_days gives the tyre readings per
     day (tyredays.summarize, #101). home_charges gives the home charges of
-    the last recompute, for the capacity (#100)."""
+    the last recompute, for the capacity (#100). speed_days gives the steady
+    km and kWh per day and speed band (consumption.summarize, #97)."""
     tyre_rules = tyre_rules or tyres.Rules()
 
     def db():
@@ -1319,6 +1346,16 @@ def create_app(
         charges, over the last `months` months with this one, oldest first.
         Empty before the first recompute is done."""
         return homecharge.capacity(home_charges(), today(), months)
+
+    @r.get("/consumption/speed", response_model=list[SpeedBand])
+    def get_consumption_speed(
+        from_: date = Query(alias="from", description="First local day."),
+        to: date = Query(description="Last local day."),
+    ):
+        """kWh/100 km by speed band over the days, slowest band first. Only
+        driving at a steady speed counts. At most 400 days. Rules: docs/design.md."""
+        day_range(from_, to)
+        return consumption.speed_table(speed_days(from_, to))
 
     @r.get("/heating/compare", response_model=list[HeatingGroup])
     def get_heating_compare(days: int = Query(90, ge=1, le=3660)):

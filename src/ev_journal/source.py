@@ -325,6 +325,31 @@ def outdoor(db: Influx, start: int, end: int) -> list[tuple[int, float]]:
     return [(t, sum(v) / len(v)) for t, v in sorted(by.items())]
 
 
+def outside_readings(db: Influx, start: int, end: int) -> list[tuple[int, float | None]]:
+    """Every outside temperature reading in [start, end]: (t, °C). Both
+    groups read the same sensor (#97)."""
+    out = []
+    for group, field in (("hvac", "outdoor_c"), ("ambient", "c")):
+        rows = db.query(
+            f"SELECT {field} AS c FROM ioniq WHERE \"group\" = '{group}'"
+            f" AND time >= {start}ms AND time <= {end}ms"
+        )
+        out += [(int(r["time"]), _f(r["c"])) for r in rows]
+    return out
+
+
+def drive_frames(db: Influx, start: int, end: int) -> list[dict]:
+    """Speed, pack current and voltage of the frames with a driving speed (#97)."""
+    rows = _windowed(
+        db,
+        "SELECT speed_kph, hv_a, hv_v FROM ioniq WHERE \"group\" = 'bms/2101'"
+        f" AND speed_kph > {MOVING_KPH}",
+        start,
+        end,
+    )
+    return [{k: (v if k == "time" else _f(v)) for k, v in r.items()} for r in rows]
+
+
 def soc_minutes(db: Influx, start: int, end: int) -> list[tuple[int, float]]:
     """The last SoC of each minute: (t, %)."""
     rows = db.query(

@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 from ev_journal import (
     charges,
     cleanup,
+    consumption,
     daycache,
     forecast,
     health,
@@ -92,9 +93,24 @@ def compute(s: Settings) -> Result:
         p.cost_eur = heating.cost(p, prices, t.price_eur_per_kwh if t else None)
     heating.totals(r, ps, ZoneInfo(s.tz))
     r.heating_rows = heating.journey_rows(r, outdoor)
+    outside(s, db, r)
     home_charge_model(s, db, r, set(home), end, ovms_rows)
     advice(s, db, r, pl)
     return r
+
+
+def outside(s: Settings, db: Influx, r: Result) -> None:
+    """The outside temperature of each journey (#97)."""
+    store = places.open_store(s.data_dir)
+    try:
+        consumption.fill_temps(
+            store,
+            r.journeys,
+            lambda a, b: source.outside_readings(db, a, b),
+            int(time.time() * 1000),
+        )
+    finally:
+        store.close()
 
 
 PREHEAT_SEARCH_MS = 24 * 3_600_000  # the meter fallback looks this far after a home charge
@@ -608,6 +624,13 @@ def serve_api(s: Settings, state: dict) -> None:
         tyredays.VERSION,
         lambda a, b: tyredays.summarize(source.tyre_frames(reader, a, b), ZoneInfo(s.tz)),
     )
+    speed_series = daycache.DayCache(
+        places.store_path(s.data_dir),
+        ZoneInfo(s.tz),
+        "speed",
+        consumption.VERSION,
+        lambda a, b: consumption.summarize(source.drive_frames(reader, a, b), ZoneInfo(s.tz)),
+    )
     app = create_app(
         places.store_path(s.data_dir),
         s.api_token,
@@ -635,6 +658,7 @@ def serve_api(s: Settings, state: dict) -> None:
         routes_proxy=(lambda o, d, t: proxy_routes(s, o, d, t)) if s.routes_key else None,
         limit=proxy.RateLimit(s.proxy_per_min, s.proxy_per_day),
         tyre_days=tyre_series.days,
+        speed_days=speed_series.days,
         home_charges=lambda: state["home_charges"],
     )
     server = uvicorn.Server(uvicorn.Config(app, host=s.api_host, port=s.api_port))

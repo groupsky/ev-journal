@@ -18,7 +18,7 @@ missing or wrong token gets `401`.
 call only the proxy (`POST /proxy/road`, `POST /proxy/routes`) and these
 GETs: `/places`, `/advice`, `/journeys`, `/journeys/days`,
 `/journeys/{id}/track`, `/charges`, `/upkeep`, `/tyres`, `/tyres/daily`,
-`/health/daily`, `/health/fan`, `/health/capacity`.
+`/health/daily`, `/health/fan`, `/health/capacity`, `/consumption/speed`.
 Any other call with it gets `403`. The full token may call everything.
 
 ## Places and routes
@@ -77,7 +77,8 @@ the first recompute is done). `null` means "use the computed label". `ev_journey
 newest first. Each item has the same fields as the items of `journeys` in the
 retained MQTT summary (`id`, `start`, `end`, `from`, `to`, `from_place_id`,
 `to_place_id`, `label`, `not_me`, `km`, `kwh_used`, `drive_min`, `waiting_min`, `charge_min`, `charges`,
-`kwh_charged`, `cost_eur`). The MQTT summary holds only the last 10; this is
+`kwh_charged`, `cost_eur`, `outside_temp_c`). `outside_temp_c` is the median
+outside temperature while driving, `null` when none was logged. The MQTT summary holds only the last 10; this is
 for scrolling further back.
 
 - `before` (optional): only journeys whose id (start, ms) is smaller. Without
@@ -351,6 +352,15 @@ recompute the list is empty.
 
 The first request of a long range reads the history from InfluxDB once and
 can take a while.
+
+## Consumption by speed
+
+`GET /consumption/speed?from=YYYY-MM-DD&to=YYYY-MM-DD` gives one row per 10 km/h
+speed band that was driven in these days, slowest first:
+`{"speed_from_kph", "speed_to_kph", "km", "kwh_per_100km"}`. Only driving at
+a steady speed counts, so the km are fewer than the journeys'. A band under
+5 km has `kwh_per_100km: null`. `from` after `to`, or more than 400 days,
+gets `422`. Rules: [design.md](design.md#consumption).
 
 ## Heating
 

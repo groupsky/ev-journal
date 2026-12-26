@@ -193,6 +193,7 @@ def journey_item(j: Journey) -> dict:
         "charges": len(j.charges),
         "kwh_charged": round(j.kwh_charged, 2),
         "cost_eur": _r(j.cost_eur, 2),
+        "outside_temp_c": _r(j.outside_c, 1),
     }
 
 
