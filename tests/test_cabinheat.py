@@ -61,6 +61,9 @@ def test_heater_kw_per_band_from_standstill():
     start = reads(T0 + 3 * HOUR, 60, -3.0, 0.0)
     more = still(T0 + 3 * HOUR, 60, 5.0)
     assert cabinheat.heater_kw(air + start, power + more, D) == {-5: 4.5, 5: 2.5}
+    # Reads every 5 min do not tell that the heater was on in between.
+    rare = reads(T0, 60, 2.0, 25.0, 5 * MIN)
+    assert cabinheat.heater_kw(rare + air[21:], still(T0, 60, 5.0) + power, D).keys() == {5}
     # Under 10 min on one side: no kW. The power counts only near a read.
     assert cabinheat.heater_kw(air, power[1:], D) == {5: 2.5}
     assert cabinheat.heater_kw(air, power[:-1], D) == {}

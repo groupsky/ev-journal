@@ -745,9 +745,9 @@ def print_heating(s: Settings, r: Result) -> None:
     kws = ", ".join(f"{b:+d}..{b + heating.BAND_C:+d} °C {kw:.2f}" for b, kw in r.heater_kw.items())
     print(f"cabin heater estimate: journeys {quality}; heater kW by band: {kws or '-'}")
     print("preheat vs no preheat, commute journeys, last 90 days:")
-    print("  band °C   preheat  n  preheat kWh  battery kWh  kWh/100km")
+    print("  band °C   preheat  n  preheat kWh  battery kWh  kWh/100km  heater kWh est")
     for g in heating.compare([j for j in r.heating_rows if j["start"] >= since]):
-        vals = [g.get(k) for k in ("preheat_kwh", "battery_kwh", "kwh_per_100km")]
+        vals = [g.get(k) for k in ("preheat_kwh", "battery_kwh", "kwh_per_100km", "heat_kwh_est")]
         txt = "  ".join("-" if v is None else f"{v:10.2f}" for v in vals)
         lo, hi = g["band_c"]
         print(f"  {lo:+3d}..{hi:+3d}  {g['preheat']!s:5s} {g['count']:4d}  {txt}")

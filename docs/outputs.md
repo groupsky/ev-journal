@@ -92,7 +92,7 @@ journey in it has none.
 | `kwh_per_pct`, `meter_ratio`, `overhead_kwh` | the battery model of the month's home charges ([home-charge.md](home-charge.md#drift)) |
 | `drift_flag` | why a value of the model moved against its 3-month median; empty when none did |
 | `preheat_kwh`, `preheat_eur` | wall kWh and € of the preheats that start in the month ([design.md](design.md#heating)) |
-| `heat_kwh_est`, `heat_eur_est` | the sum of the journeys that have the **estimate**; empty when none has. The € are those of the trips with a price |
+| `heat_kwh_est`, `heat_eur_est` | the sum of the journeys that have the **estimate**; empty when none has. The € are those of the journeys with a price |
 
 A field that is empty this run (`null`) is not written, so an old value stays.
 `drift_flag` is always written, so an old flag is cleared.

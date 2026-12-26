@@ -85,7 +85,8 @@ for scrolling further back.
 `heat_kwh_est` and `heat_eur_est` are an **estimate** of the cabin heater while
 driving ([design.md](design.md#heating)). `heat_quality` is `ok`, `rough` (the
 heater power is from another temperature band) or `none` (no estimate: both
-are `null`). `heat_eur_est` is also `null` when a trip has no price.
+are `null`). `heat_eur_est` is also `null` when a trip with the heater on has no
+price.
 
 `source` is `live`, or `ovms` for a journey from the old exports
 ([ovms-trips.md](ovms-trips.md)). An `ovms` journey has `null` for `charges`,

@@ -513,7 +513,8 @@ class JourneyItem(BaseModel):
         " no heater power. null when heat_quality is none."
     )
     heat_eur_est: float | None = Field(
-        description="heat_kwh_est × the pool price. null when either is unknown."
+        description="heat_kwh_est × the pool price. null without heat_kwh_est, or when a trip"
+        " with the heater on has no price."
     )
     heat_quality: Literal["ok", "rough", "none"] = Field(
         description="rough: the heater power is from another outside temperature band."

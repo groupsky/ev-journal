@@ -62,7 +62,7 @@ def heater_kw(air: list[Air], still: list[tuple[int, float]], delta_c: float) ->
     off: list[float] = []
     for t, kw in still:
         i = bisect.bisect_right(times, t)
-        if not i or t - times[i - 1] > MAX_GAP_MS:
+        if not i or i == len(times) or times[i] - times[i - 1] > MAX_GAP_MS:
             continue
         _t, outside, delta = air[i - 1]
         if delta >= delta_c:

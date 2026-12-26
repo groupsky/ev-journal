@@ -1077,7 +1077,7 @@
                 "type": "null"
               }
             ],
-            "description": "heat_kwh_est \u00d7 the pool price. null when either is unknown.",
+            "description": "heat_kwh_est \u00d7 the pool price. null without heat_kwh_est, or when a trip with the heater on has no price.",
             "title": "Heat Eur Est"
           },
           "heat_kwh_est": {
