@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from ev_journal.consumption import HV_A, HV_V, OUTSIDE_C
+from ev_journal.consumption import OUTSIDE_C
 from ev_journal.heating import band
 from ev_journal.journeys import Journey, Result, month_key
 
@@ -22,6 +22,7 @@ MIN_STILL_MIN = 10  # standstill minutes needed with the heater on, and with it 
 MIN_COVER = 0.7  # less of the driving time between good reads: no estimate
 WARM_C = 15.0  # the "heater off" power comes from here up: in the cold, off is often warming up
 COOLING_C = 5.0  # vent air this far below the cabin: the A/C runs
+KW = (-100.0, 150.0)
 AIR_C = (-39.0, 90.0)  # -40 is what a wrong frame reads
 
 Air = tuple[int, float, float]  # time, outside °C, vent air minus cabin °C
@@ -32,7 +33,7 @@ def summarize(air: list[dict], still: list[dict], tz: ZoneInfo) -> dict[str, dic
 
     air: hvac reads with vent_driver_c, cabin_c, outdoor_c. still: buckets of
     STILL_MS with the highest speed_kph, the lowest ignition and the mean
-    hv_a and hv_v; only a bucket that stands still with the ignition on stays."""
+    hv_kw; only a bucket that stands still with the ignition on stays."""
     out: dict[str, dict] = {}
 
     def day(t: int) -> dict:
@@ -47,9 +48,8 @@ def summarize(air: list[dict], still: list[dict], tz: ZoneInfo) -> dict[str, dic
         if ok(vent, AIR_C) and ok(cabin, AIR_C) and ok(outside, OUTSIDE_C):
             day(r["time"])["air"].append([r["time"], outside, round(vent - cabin, 1)])
     for r in sorted(still, key=lambda r: r["time"]):
-        a, u = r.get("hv_a"), r.get("hv_v")
-        if r.get("speed_kph") == 0 and r.get("ignition") == 1 and ok(a, HV_A) and ok(u, HV_V):
-            day(r["time"])["still"].append([r["time"], round(a * u / 1000, 3)])
+        if r.get("speed_kph") == 0 and r.get("ignition") == 1 and ok(r.get("hv_kw"), KW):
+            day(r["time"])["still"].append([r["time"], round(r["hv_kw"], 3)])
     return out
 
 
@@ -63,6 +63,8 @@ def heater_kw(air: list[Air], still: list[tuple[int, float]], delta_c: float) ->
     for t, kw in still:
         i = bisect.bisect_right(times, t)
         if not i or i == len(times) or times[i] - times[i - 1] > MAX_GAP_MS:
+            continue
+        if t + STILL_MS > times[i]:  # the next read may say something else
             continue
         _t, outside, delta = air[i - 1]
         if delta >= delta_c:

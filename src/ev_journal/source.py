@@ -380,8 +380,8 @@ def cabin_heat_frames(db: Influx, start: int, end: int) -> tuple[list[dict], lis
     still = []
     for t0 in range(start, end, DAY):  # at most 8,640 rows a day, under the row limit
         still += db.query(
-            "SELECT max(speed_kph) AS speed_kph, min(ignition) AS ignition, mean(hv_a) AS hv_a,"
-            " mean(hv_v) AS hv_v FROM ioniq WHERE \"group\" = 'bms/2101' AND state = 'active'"
+            "SELECT max(speed_kph) AS speed_kph, min(ignition) AS ignition, mean(hv_kw) AS hv_kw"
+            " FROM ioniq WHERE \"group\" = 'bms/2101' AND state = 'active'"
             f" AND time >= {t0}ms AND time < {min(t0 + DAY, end)}ms"
             f" GROUP BY time({STILL_MS}ms) fill(none)"
         )

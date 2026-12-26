@@ -314,7 +314,7 @@ driving?" ([#47](https://github.com/groupsky/ev-journal/issues/47)).
     the cold the heater is hardly ever off, and vent air that is not warm yet
     often means that it has just started. Standstill with vent air 5 °C or
     more below the cabin is left out, because the A/C runs. Each side needs
-    10 minutes. A power reading counts only between two reads at most 90 s
+    10 minutes. A mean counts only when it lies between two reads at most 90 s
     apart. A band without them takes the nearest band that has them (the
     colder one of two), and the journey is `rough`.
   - `heat_kwh_est` = on-time × heater kW of the band at each read;

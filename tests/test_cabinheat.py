@@ -64,6 +64,8 @@ def test_heater_kw_per_band_from_standstill():
     # Reads every 5 min do not tell that the heater was on in between.
     rare = reads(T0, 60, 2.0, 25.0, 5 * MIN)
     assert cabinheat.heater_kw(rare + air[21:], still(T0, 60, 5.0) + power, D).keys() == {5}
+    # A mean that goes over the next read does not count.
+    assert cabinheat.heater_kw(air, [(t + 1, kw) for t, kw in power], D) == {}
     # Under 10 min on one side: no kW. The power counts only near a read.
     assert cabinheat.heater_kw(air, power[1:], D) == {5: 2.5}
     assert cabinheat.heater_kw(air, power[:-1], D) == {}
@@ -107,12 +109,12 @@ def test_summarize_keeps_good_reads_and_standstill():
     def air(t, vent=30.0, cabin=10.0, outside=2.0):
         return {"time": t, "vent_driver_c": vent, "cabin_c": cabin, "outdoor_c": outside}
 
-    def power(t, v=0.0, ign=1, a=10.0, u=350.0):
-        return {"time": t, "speed_kph": v, "ignition": ign, "hv_a": a, "hv_v": u}
+    def power(t, v=0.0, ign=1, kw=3.5):
+        return {"time": t, "speed_kph": v, "ignition": ign, "hv_kw": kw}
 
     got = cabinheat.summarize(
         [air(T0 + DAY), air(T0), air(T0 + 1, vent=None), air(T0 + 2, cabin=-40.0)],
-        [power(T0), power(T0 + 1, v=1.6), power(T0 + 2, ign=0), power(T0 + 3, a=None)],
+        [power(T0), power(T0 + 1, v=1.6), power(T0 + 2, ign=0), power(T0 + 3, kw=None)],
         UTC,
     )
     assert got == {
