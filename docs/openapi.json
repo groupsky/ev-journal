@@ -2123,6 +2123,59 @@
         "title": "TrackPoint",
         "type": "object"
       },
+      "TyreDay": {
+        "properties": {
+          "day": {
+            "description": "Local day, YYYY-MM-DD.",
+            "title": "Day",
+            "type": "string"
+          },
+          "fl": {
+            "$ref": "#/components/schemas/TyreWheel",
+            "description": "Front left."
+          },
+          "fr": {
+            "$ref": "#/components/schemas/TyreWheel",
+            "description": "Front right."
+          },
+          "rl": {
+            "$ref": "#/components/schemas/TyreWheel",
+            "description": "Rear left."
+          },
+          "rr": {
+            "$ref": "#/components/schemas/TyreWheel",
+            "description": "Rear right."
+          },
+          "set_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The tyre set on at the end of the day; see /tyres.",
+            "title": "Set Id"
+          },
+          "swap": {
+            "description": "A set swap on this day: all values are null, and the values after it are not comparable with the ones before.",
+            "title": "Swap",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "day",
+          "set_id",
+          "swap",
+          "fl",
+          "fr",
+          "rl",
+          "rr"
+        ],
+        "title": "TyreDay",
+        "type": "object"
+      },
       "TyreSet": {
         "properties": {
           "age_warning": {
@@ -2385,6 +2438,67 @@
           "set_id"
         ],
         "title": "TyreSwapIn",
+        "type": "object"
+      },
+      "TyreWheel": {
+        "description": "One wheel on one day. A value is null when the car gave no valid one.",
+        "properties": {
+          "bar_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest pressure in a drive, bar.",
+            "title": "Bar Max"
+          },
+          "cold_bar": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The first new pressure after a park of 6 h or more, bar.",
+            "title": "Cold Bar"
+          },
+          "temp_c_max": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The highest tyre temperature in a drive, \u00b0C.",
+            "title": "Temp C Max"
+          },
+          "warmer_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Median of this tyre's temperature \u2212 the median of the other three, while driving, \u00b0C. A wheel that is warmer on most days can be a dragging brake.",
+            "title": "Warmer C"
+          }
+        },
+        "required": [
+          "cold_bar",
+          "temp_c_max",
+          "bar_max",
+          "warmer_c"
+        ],
+        "title": "TyreWheel",
         "type": "object"
       },
       "Tyres": {
@@ -5394,6 +5508,85 @@
           }
         },
         "summary": "Get Tyres"
+      }
+    },
+    "/tyres/daily": {
+      "get": {
+        "description": "Pressure and temperature of each tyre, one row per local day with\nreadings, oldest first. At most 400 days. Rules: docs/design.md.",
+        "operationId": "get_tyres_daily_tyres_daily_get",
+        "parameters": [
+          {
+            "description": "First local day.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "First local day.",
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last local day.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "Last local day.",
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TyreDay"
+                  },
+                  "title": "Response Get Tyres Daily Tyres Daily Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Tyres Daily"
       }
     },
     "/tyres/sets": {

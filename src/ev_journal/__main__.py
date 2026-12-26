@@ -28,6 +28,7 @@ from zoneinfo import ZoneInfo
 from ev_journal import (
     charges,
     cleanup,
+    daycache,
     forecast,
     health,
     heating,
@@ -44,6 +45,7 @@ from ev_journal import (
     roadquota,
     source,
     track,
+    tyredays,
     tyres,
     upkeep,
     ways,
@@ -598,6 +600,13 @@ def serve_api(s: Settings, state: dict) -> None:
         ZoneInfo(s.tz),
         lambda a, b: source.health_frames(reader, a, b),
     )
+    tyre_series = daycache.DayCache(
+        places.store_path(s.data_dir),
+        ZoneInfo(s.tz),
+        "tyres",
+        tyredays.VERSION,
+        lambda a, b: tyredays.summarize(source.tyre_frames(reader, a, b), ZoneInfo(s.tz)),
+    )
     app = create_app(
         places.store_path(s.data_dir),
         s.api_token,
@@ -624,6 +633,7 @@ def serve_api(s: Settings, state: dict) -> None:
         ),
         routes_proxy=(lambda o, d, t: proxy_routes(s, o, d, t)) if s.routes_key else None,
         limit=proxy.RateLimit(s.proxy_per_min, s.proxy_per_day),
+        tyre_days=tyre_series.days,
     )
     server = uvicorn.Server(uvicorn.Config(app, host=s.api_host, port=s.api_port))
     thread = threading.Thread(target=server.run, daemon=True)

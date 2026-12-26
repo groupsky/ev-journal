@@ -255,6 +255,46 @@ def health_frames(db: Influx, start: int, end: int):
 MONTH = 30 * DAY
 
 
+def moving_minutes(db: Influx, start: int, end: int) -> list[int]:
+    """The starts of the minutes with a driving speed."""
+    out = []
+    for t0 in range(start, end, GPS_WINDOW):
+        t1 = min(t0 + GPS_WINDOW, end)
+        rows = db.query(
+            f"SELECT max(speed_kph) AS v FROM ioniq WHERE speed_kph > {MOVING_KPH}"
+            f" AND time >= {t0}ms AND time < {t1}ms GROUP BY time(1m) fill(none)"
+        )
+        out += [int(r["time"]) for r in rows]
+    return out
+
+
+def tyre_frames(db: Influx, start: int, end: int):
+    """The tyre readings of [start, end) for the day rows (#101). The cold
+    pressure is homy's: derived/tire_<wheel>_bar_coldstart. The others are read
+    from a bit before start, so a drive over midnight does not begin again."""
+    from ev_journal.tyredays import LEAD_MS, WHEELS, Frames
+
+    lead = start - LEAD_MS
+
+    fields = ", ".join(f'"{w}.psi", "{w}.c"' for w in WHEELS)
+    tpms = _windowed(db, f"SELECT {fields} FROM ioniq WHERE \"group\" = 'tpms'", lead, end)
+    cold = {
+        w: _windowed(
+            db,
+            f"SELECT value FROM ioniq WHERE \"group\" = 'derived/tire_{w}_bar_coldstart'",
+            start,
+            end,
+            MONTH,
+        )
+        for w in WHEELS
+    }
+    return Frames(
+        tpms=[{k: (v if k == "time" else _f(v)) for k, v in r.items()} for r in tpms],
+        moving=moving_minutes(db, lead, end),
+        cold={w: [(int(r["time"]), _f(r["value"])) for r in rows] for w, rows in cold.items()},
+    )
+
+
 def preheat_minutes(db: Influx, start: int, end: int) -> list[tuple[int, str]]:
     """Minutes with a car frame in state plugged-preheat (#47): (minute, state)."""
     out = []

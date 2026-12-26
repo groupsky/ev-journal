@@ -102,6 +102,39 @@ From the GPS track (real fixes only, accuracy 50 m or better), or from speed ove
   simple and one warm or cold day does not flip it.
 - The real sets, DOT codes and swap dates are data, entered through the API.
 
+### Tyre readings by day
+
+`GET /tyres/daily` ([#101](https://github.com/groupsky/ev-journal/issues/101)):
+per local day and wheel, from the `tpms` group (`<wheel>.psi` and
+`<wheel>.c`; 1 bar = 14.5038 psi), to see a slow leak or a brake that drags.
+
+- **The sensors send only while the wheels turn**, and the car keeps the last
+  value of each wheel while it stands. So the first readings of a morning are
+  the warm ones of the evening before, and each wheel gets its new value at
+  another moment.
+- `cold_bar`: homy's `derived/tire_<wheel>_bar_coldstart`, the first new
+  pressure of a wheel after a park of 6 h or more, at most one per morning.
+  homy checked this rule on the real data (104 such readings in 27 days) and
+  its low-pressure alerts use it, so there is one meaning of "cold". `null` on
+  a day without such a park, and before homy made this value.
+- **While driving**: readings in a minute with a speed above 3 km/h. Over 30
+  min without driving ends a drive. A wheel counts from the first reading of
+  the drive that differs from the one the drive began with; before that it
+  can be the old value. `temp_c_max` and `bar_max` are the highest of these.
+- `warmer_c`: per reading with all four wheels new, this wheel's temperature −
+  the median of the other three; then the median of the day. `null` with fewer
+  than 5 such readings.
+- Dropped as wrong: a pressure outside 1–4.5 bar, a temperature outside
+  −40–100 °C. Such a reading is neither an old value nor a new one.
+- **A set swap** changes all values, and must not look like a leak. Each row
+  has `set_id`, the set on at the end of that day by the swap log. On the day
+  of a swap (`swap` is true) the readings are of two sets, so all values are
+  `null`. A client compares only days with the same `set_id`.
+- The limits are not checked on the real data yet
+  ([#103](https://github.com/groupsky/ev-journal/issues/103)).
+- The days are kept like the [health series](#health-series): a day before
+  yesterday is read once. A request takes at most 400 days.
+
 ## Health series
 
 The car app draws battery health trends from `/health/daily` and
