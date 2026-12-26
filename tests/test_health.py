@@ -10,7 +10,7 @@ from conftest import TOKEN, CheckedClient
 
 from ev_journal import places
 from ev_journal.api import create_app
-from ev_journal.health import Frames, Health, init, summarize
+from ev_journal.health import Frames, Health, summarize, weakest_cell
 
 UTC = ZoneInfo("UTC")
 H = 3_600_000
@@ -76,6 +76,9 @@ def make(tmp_path, frames_by_day: dict[str, Frames], today: str):
         for _d, fr in frames_by_day.items():
             out.soh += [x for x in fr.soh if start <= x[0] < end]
             out.bms += [x for x in fr.bms if start <= x["time"] < end]
+            out.soc_display += [x for x in fr.soc_display if start <= x[0] < end]
+            for n, rows in fr.cells.items():
+                out.cells.setdefault(n, []).extend(x for x in rows if start <= x[0] < end)
         return out
 
     places.open_store(tmp_path).close()
@@ -124,32 +127,163 @@ def test_cached_past_days_are_not_read_again(tmp_path):
     assert reads == [(ms("2026-01-01"), ms("2026-01-25"))]  # only the days not yet read
 
 
-def test_daily_resting_voltage_is_null_for_cached_and_fresh_days(tmp_path):
-    cached_day = "2026-03-01"
-    yesterday = "2026-03-02"
-    today = "2026-03-03"
-    h, reads = make(
-        tmp_path,
-        {
-            yesterday: Frames(bms=[bms(ms(yesterday, 1), aux_12v=12.6)]),
-            today: Frames(bms=[bms(ms(today, 1), aux_12v=14.2)]),
-        },
-        today,
+def test_soc_gap_of_a_day():
+    d = "2026-03-02"
+    s = 1000
+    t = ms(d, 1)
+    fr = Frames(
+        bms=[
+            bms(t, soc=80.0),
+            bms(t + 60 * s, soc=81.0),
+            bms(t + 200 * s, soc=0.0),  # a wrong frame, no pair
+            bms(t + 300 * s, soc=30.0),
+            bms(t + 400 * s, soc=50.0),
+        ],
+        soc_display=[
+            (t + 2 * s, 83.5),  # 3.5
+            (t + 58 * s, 85.0),  # 4.0
+            (t + 90 * s, 99.0),  # 30 s from the nearest soc: no pair
+            (t + 201 * s, 84.0),
+            (t + 301 * s, 30.5),  # 0.5
+            (t + 401 * s, 52.0),  # 2.0
+            (t + 402 * s, None),
+        ],
     )
-    cached = summarize(Frames(soh=[(ms(cached_day, 1), 97.0)]), UTC)[cached_day]
-    cached["aux_12v_rest"] = 14.2
-    with closing(sqlite3.connect(h.db_path)) as db, db:
-        init(db)
-        db.execute("INSERT INTO health_days VALUES (?, ?)", (cached_day, json.dumps(cached)))
+    row = summarize(fr, UTC)[d]
+    assert row["soc_gap_pct"] == 2.75  # median of 0.5, 2, 3.5, 4
+    assert row["soc_gap_pct_high"] == 3.75
+    assert row["soc_gap_pct_low"] == 0.5
 
-    app = create_app(h.db_path, TOKEN, UTC, health_daily=h.daily)
-    client = CheckedClient(app)
-    client.headers["Authorization"] = f"Bearer {TOKEN}"
-    rows = client.get("/health/daily", params={"from": cached_day, "to": today}).json()
-    assert [row["day"] for row in rows] == [cached_day, yesterday, today]
-    assert all(row["aux_12v_rest"] is None for row in rows)
-    assert rows[0]["soh_max"] == 97.0
-    assert reads == [(ms(yesterday), ms(today, 24))]
+
+def test_no_soc_gap_without_a_pair():
+    d = "2026-03-02"
+    fr = Frames(bms=[bms(ms(d, 1), soc=80.0)], soc_display=[(ms(d, 2), 83.5)])
+    row = summarize(fr, UTC)[d]
+    assert [row[k] for k in row if k.startswith("soc_gap")] == [None] * 3
+
+
+def cell_frames(t: int, low: list[int], amps: float = 1.0, base: float = 3.9) -> Frames:
+    """One full set: the cells in `low` (1-96) are one 20 mV step lower."""
+    v = [base - 0.02 * (i + 1 in low) for i in range(96)]
+    fr = Frames(bms=[bms(t, hv_a=amps)])
+    for k, first in enumerate((1, 33, 65)):
+        fr.cells[first] = [(t + k * 150, json.dumps(v[first - 1 : first + 31]))]
+    return fr
+
+
+def merged(frs: list[Frames]) -> Frames:
+    out = Frames()
+    for fr in frs:
+        out.bms += fr.bms
+        for n, rows in fr.cells.items():
+            out.cells.setdefault(n, []).extend(rows)
+    return out
+
+
+def day_cells(lows: list[list[int]], **kw) -> tuple:
+    d = "2026-03-02"
+    frs = [cell_frames(ms(d, 1) + i * 30_000, low, **kw) for i, low in enumerate(lows)]
+    row = summarize(merged(frs), UTC)[d]
+    return row["weakest_cell"], row["weakest_cell_share"]
+
+
+def test_weakest_cell_of_a_day():
+    # Cell 70 is the lowest in 8 of 10 sets, alone or in a tie.
+    assert day_cells([[70]] * 4 + [[70, 5]] * 4 + [[5]] * 2) == (70, 0.8)
+
+
+def test_weakest_cell_tie_gives_null():
+    assert day_cells([[12, 70]] * 10) == (None, None)  # always both
+    assert day_cells([[i + 1] for i in range(10)]) == (None, None)  # each time another one
+    assert day_cells([[]] * 10) == (None, None)  # all 96 equal
+
+
+def test_equal_cells_do_not_lower_the_share():
+    assert day_cells([[70]] * 6 + [[]] * 6) == (70, 1.0)
+
+
+def test_weakest_cell_needs_full_sets_at_low_current():
+    lows = [[70]] * 10
+    assert day_cells(lows) == (70, 1.0)
+    assert day_cells(lows[:4]) == (None, None)  # too few sets
+    assert day_cells(lows, amps=-40.0) == (None, None)  # under load
+    assert day_cells(lows, base=5.5) == (None, None)  # not plausible
+    d = "2026-03-02"
+
+    def broken(change) -> int | None:
+        frs = [cell_frames(ms(d, 1) + i * 30_000, [70]) for i in range(10)]
+        for fr in frs:
+            change(fr)
+        return summarize(merged(frs), UTC)[d]["weakest_cell"]
+
+    assert broken(lambda fr: None) == 70
+    assert broken(lambda fr: fr.cells.pop(33)) is None  # one group is missing
+    assert broken(lambda fr: fr.bms.clear() or fr.bms.append(bms(ms(d, 1), soc=50.0))) is None
+    short = json.dumps([3.9] * 31)
+    assert broken(lambda fr: fr.cells.update({65: [(fr.cells[65][0][0], short)]})) is None
+    assert broken(lambda fr: fr.cells.update({65: [(fr.cells[65][0][0], "not json")]})) is None
+
+
+def test_weakest_cell_group_from_another_time_is_not_joined():
+    d = "2026-03-02"
+    frs = [cell_frames(ms(d, 1) + i * 30_000, [70]) for i in range(10)]
+    for fr in frs:
+        t, v = fr.cells[65][0]
+        fr.cells[65] = [(t + 5 * H, v)]
+    assert summarize(merged(frs), UTC)[d]["weakest_cell"] is None
+
+
+def test_weakest_cell_with_no_sets():
+    assert weakest_cell([]) == (None, None)
+
+
+def client_of(h: Health) -> CheckedClient:
+    app = create_app(h.db_path, TOKEN, UTC, health_daily=h.daily, health_fan=h.fan)
+    c = CheckedClient(app)
+    c.headers["Authorization"] = f"Bearer {TOKEN}"
+    return c
+
+
+def test_12v_fields_are_null_with_the_charger_on_and_off(tmp_path):
+    """No reading of the source is a true resting value (#66, #102)."""
+    days = {
+        "2026-03-01": Frames(bms=[bms(ms("2026-03-01", 20), aux_12v=14.2)]),
+        "2026-03-02": Frames(
+            bms=[bms(ms("2026-03-02", 7), aux_12v=12.6), bms(ms("2026-03-02", 20), aux_12v=13.6)]
+        ),
+        "2026-03-03": Frames(bms=[bms(ms("2026-03-03", 7), aux_12v=12.4)]),
+    }
+    h, _ = make(tmp_path, days, "2026-03-03")
+    q = {"from": "2026-03-01", "to": "2026-03-03"}
+    for _ in range(2):  # the second time 03-01 comes from the cache
+        rows = client_of(h).get("/health/daily", params=q).json()
+        assert [r["day"] for r in rows] == list(days)
+        assert all(r["aux_12v_rest"] is None and r["aux_12v_night_drop"] is None for r in rows)
+
+
+def test_saved_days_get_the_new_fields(tmp_path):
+    d = "2026-02-10"
+    frs = [cell_frames(ms(d, 1) + i * 30_000, [70]) for i in range(10)]
+    fr = merged(frs)
+    fr.soh, fr.soc_display = [(ms(d, 1), 97.0)], [(ms(d, 1), 83.5)]
+    fr.bms.append(bms(ms(d, 1), soc=80.0))
+    h, reads = make(tmp_path, {d: fr}, "2026-02-20")
+    # A store from before the new fields: the old table, and a row of an old version.
+    old = json.dumps({"soh_max": 97.0, "fan": {}})
+    with closing(sqlite3.connect(h.db_path)) as db, db:
+        db.execute("CREATE TABLE health_days (day TEXT PRIMARY KEY, data TEXT)")
+        db.execute("INSERT INTO health_days VALUES (?, ?)", (d, old))
+        db.execute("INSERT INTO day_rows VALUES ('health', ?, 1, ?)", (d, old))
+    places.open_store(tmp_path).close()
+    day = date.fromisoformat(d)
+    (row,) = h.daily(day, day)
+    assert row["soc_gap_pct"] == row["soc_gap_pct_high"] == 3.5
+    assert row["weakest_cell"] == 70 and row["weakest_cell_share"] == 1.0
+    assert len(reads) == 1
+    assert h.daily(day, day) == [row] and len(reads) == 1  # kept now
+    with closing(sqlite3.connect(h.db_path)) as db:
+        names = {n for (n,) in db.execute("SELECT name FROM sqlite_master")}
+        assert "health_days" not in names
 
 
 def test_api_health_routes(tmp_path):
@@ -159,11 +293,7 @@ def test_api_health_routes(tmp_path):
         )
     }
     h, _ = make(tmp_path, days, "2026-02-20")
-    app = create_app(
-        places.store_path(tmp_path), TOKEN, UTC, health_daily=h.daily, health_fan=h.fan
-    )
-    c = CheckedClient(app)
-    c.headers["Authorization"] = f"Bearer {TOKEN}"
+    c = client_of(h)
     got = c.get("/health/daily", params={"from": "2026-02-01", "to": "2026-02-28"}).json()
     assert got == [
         {
@@ -173,7 +303,13 @@ def test_api_health_routes(tmp_path):
             "cell_spread_mv": None,
             "cell_spread_mv_max": None,
             "module_temp_spread_c_max": None,
+            "soc_gap_pct": None,
+            "soc_gap_pct_high": None,
+            "soc_gap_pct_low": None,
+            "weakest_cell": None,
+            "weakest_cell_share": None,
             "aux_12v_rest": None,
+            "aux_12v_night_drop": None,
         }
     ]
     assert c.get("/health/fan").json() == [
@@ -195,9 +331,13 @@ def test_frames_are_read_day_by_day_and_split_on_the_row_limit():
             if t1 - t0 > 12 * H:  # this made-up server has a row limit
                 raise RuntimeError("InfluxDB returned a partial result (row limit)")
             self.windows.append((t0, t1))
-            return [{"time": t0, "soh": 97.0}] if "soh" in q else []
+            if "cells/33" in q:
+                return [{"time": t0, "cells": "[3.9]"}]
+            return [{"time": t0, "soh": 97.0, "soc_display": 50.0}] if "soh" in q else []
 
     db = FakeDb()
     fr = health_frames(db, ms("2026-03-01"), ms("2026-03-02", 6))
     assert [t for t, _v in fr.soh] == [ms("2026-03-01"), ms("2026-03-01", 12), ms("2026-03-02")]
+    assert fr.soc_display[0] == (ms("2026-03-01"), 50.0)
+    assert fr.cells[33][0] == (ms("2026-03-01"), "[3.9]") and fr.cells[1] == []
     assert all(t1 - t0 <= 12 * H for t0, t1 in db.windows)

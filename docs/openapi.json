@@ -637,6 +637,18 @@
       },
       "HealthDay": {
         "properties": {
+          "aux_12v_night_drop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Resting 12 V in the evening \u2212 the next morning, V. Always null because resting 12 V voltage is unavailable.",
+            "title": "Aux 12V Night Drop"
+          },
           "aux_12v_rest": {
             "anyOf": [
               {
@@ -702,6 +714,42 @@
             "description": "The day's highest module temperature spread, \u00b0C.",
             "title": "Module Temp Spread C Max"
           },
+          "soc_gap_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Median of the % on the car's display \u2212 the BMS %, over the day's pairs of readings at most 10 s apart. It grows with the charge level: compare days by the high and low values.",
+            "title": "Soc Gap Pct"
+          },
+          "soc_gap_pct_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same, over pairs at 70 BMS % or more.",
+            "title": "Soc Gap Pct High"
+          },
+          "soc_gap_pct_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The same, over pairs at 40 BMS % or less.",
+            "title": "Soc Gap Pct Low"
+          },
           "soh_max": {
             "anyOf": [
               {
@@ -713,6 +761,30 @@
             ],
             "description": "The day's highest SoH, % (bms/2105 soh).",
             "title": "Soh Max"
+          },
+          "weakest_cell": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The cell (1\u201396) that had the lowest voltage most often, at low current. Null when no cell stands out.",
+            "title": "Weakest Cell"
+          },
+          "weakest_cell_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "In which share of the day's full cell sets it was the lowest, 0..1.",
+            "title": "Weakest Cell Share"
           }
         },
         "required": [
@@ -722,7 +794,13 @@
           "cell_spread_mv",
           "cell_spread_mv_max",
           "module_temp_spread_c_max",
-          "aux_12v_rest"
+          "soc_gap_pct",
+          "soc_gap_pct_high",
+          "soc_gap_pct_low",
+          "weakest_cell",
+          "weakest_cell_share",
+          "aux_12v_rest",
+          "aux_12v_night_drop"
         ],
         "title": "HealthDay",
         "type": "object"
