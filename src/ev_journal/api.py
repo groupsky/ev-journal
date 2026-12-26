@@ -25,7 +25,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from ev_journal import charges, forecast, heating, proxy, tyredays, tyres, upkeep, ways
+from ev_journal import charges, forecast, heating, homecharge, proxy, tyredays, tyres, upkeep, ways
 from ev_journal import places as store
 from ev_journal.geo import dist_m
 
@@ -52,6 +52,7 @@ CAR_ROUTES = {
             "/tyres/daily",
             "/health/daily",
             "/health/fan",
+            "/health/capacity",
         )
     ),
 }
@@ -289,6 +290,20 @@ class FanRow(BaseModel):
     step: int = Field(description="fan_status, 1–9.")
     count: int = Field(description="Frames at this step in the month.")
     fan_feedback_median: float
+
+
+class CapacityMonth(BaseModel):
+    """An estimate, not a measurement: see docs/design.md."""
+
+    month: str = Field(description="YYYY-MM.")
+    capacity_kwh: float | None = Field(
+        description="Estimate: battery kWh per BMS % × 100, the median of the month's home"
+        " charges that count. Null under 3 of them."
+    )
+    count: int = Field(
+        description="Home charges of the month with a gain of 20 BMS % or more and a reading of"
+        " the house charger meter."
+    )
 
 
 class HeatingGroup(BaseModel):
@@ -749,6 +764,7 @@ def create_app(
     routes_proxy: Callable[[tuple, tuple, int | None], dict] | None = None,
     limit: proxy.RateLimit | None = None,
     tyre_days: Callable[[date, date], dict[str, dict]] = lambda _a, _b: {},
+    home_charges: Callable[[], list[homecharge.HomeCharge]] = list,
 ) -> FastAPI:
     """stops gives the (t, lat, lon) of journey ends from the last recompute,
     journeys the (start, end) of each journey, advice the last advice,
@@ -767,7 +783,8 @@ def create_app(
     for (lat, lon, at ms) points and routes_proxy POST /proxy/routes for
     (origin, destination, departure ms); None: no key, 503. limit counts
     the proxy calls per token (#70). tyre_days gives the tyre readings per
-    day (tyredays.summarize, #101)."""
+    day (tyredays.summarize, #101). home_charges gives the home charges of
+    the last recompute, for the capacity (#100)."""
     tyre_rules = tyre_rules or tyres.Rules()
 
     def db():
@@ -1295,6 +1312,13 @@ def create_app(
         """Per month and fan step: frame count and median fan_feedback, over
         the last `months` months with this one, oldest first."""
         return health_fan(months)
+
+    @r.get("/health/capacity", response_model=list[CapacityMonth])
+    def get_health_capacity(months: int = Query(24, ge=1, le=120)):
+        """An estimate of the battery capacity per month, from the home
+        charges, over the last `months` months with this one, oldest first.
+        Empty before the first recompute is done."""
+        return homecharge.capacity(home_charges(), today(), months)
 
     @r.get("/heating/compare", response_model=list[HeatingGroup])
     def get_heating_compare(days: int = Query(90, ge=1, le=3660)):

@@ -246,6 +246,7 @@ def home_charge_model(
                     homecharge.charging_hours(bs),
                 )
             )
+    r.live_charges = hc
     charge_models(s, r, hc, ovms_rows)
     last = r.trips[-1] if r.trips else None
     if last is None or last.end_place is None or last.end_place.kind != "home":
@@ -634,6 +635,7 @@ def serve_api(s: Settings, state: dict) -> None:
         routes_proxy=(lambda o, d, t: proxy_routes(s, o, d, t)) if s.routes_key else None,
         limit=proxy.RateLimit(s.proxy_per_min, s.proxy_per_day),
         tyre_days=tyre_series.days,
+        home_charges=lambda: state["home_charges"],
     )
     server = uvicorn.Server(uvicorn.Config(app, host=s.api_host, port=s.api_port))
     thread = threading.Thread(target=server.run, daemon=True)
@@ -899,6 +901,7 @@ def main() -> None:
             "fixes": {},
             "journey_items": [],
             "heating_rows": [],
+            "home_charges": [],
             "way_rows": [],
             "rhythm": None,
             "road_trip": None,
@@ -946,6 +949,7 @@ def main() -> None:
                 state["fixes"] = journey_fixes(r)
                 state["journey_items"] = [outputs.journey_item(j) for j in r.journeys]
                 state["heating_rows"] = r.heating_rows
+                state["home_charges"] = r.live_charges
                 state["way_rows"] = way_rows(r)
                 state["rhythm"] = r.rhythm
             except Exception as e:  # keep the loop alive; the next run recomputes all

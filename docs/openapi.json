@@ -217,6 +217,40 @@
         "title": "AnswerIn",
         "type": "object"
       },
+      "CapacityMonth": {
+        "description": "An estimate, not a measurement: see docs/design.md.",
+        "properties": {
+          "capacity_kwh": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Estimate: battery kWh per BMS % \u00d7 100, the median of the month's home charges that count. Null under 3 of them.",
+            "title": "Capacity Kwh"
+          },
+          "count": {
+            "description": "Home charges of the month with a gain of 20 BMS % or more and a reading of the house charger meter.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "month": {
+            "description": "YYYY-MM.",
+            "title": "Month",
+            "type": "string"
+          }
+        },
+        "required": [
+          "month",
+          "capacity_kwh",
+          "count"
+        ],
+        "title": "CapacityMonth",
+        "type": "object"
+      },
       "ChargeItem": {
         "properties": {
           "at_home": {
@@ -3575,6 +3609,73 @@
           }
         },
         "summary": "Post Command"
+      }
+    },
+    "/health/capacity": {
+      "get": {
+        "description": "An estimate of the battery capacity per month, from the home\ncharges, over the last `months` months with this one, oldest first.\nEmpty before the first recompute is done.",
+        "operationId": "get_health_capacity_health_capacity_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "months",
+            "required": false,
+            "schema": {
+              "default": 24,
+              "maximum": 120,
+              "minimum": 1,
+              "title": "Months",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CapacityMonth"
+                  },
+                  "title": "Response Get Health Capacity Health Capacity Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Health Capacity"
       }
     },
     "/health/daily": {
