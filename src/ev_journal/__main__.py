@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -775,6 +776,12 @@ def print_heating(s: Settings, r: Result) -> None:
     )
 
 
+def copy_store(src: Path, dst: Path) -> None:
+    for name in ("ev-journal.sqlite", "fines-locations.geojson"):
+        if (src / name).exists():
+            shutil.copy2(src / name, dst / name)
+
+
 def dry_run(s: Settings) -> None:
     r = compute(s)
     print("month    trips journeys outings  gps_km  odo_km   gap%  gps_trips")
@@ -901,9 +908,7 @@ def dry_run(s: Settings) -> None:
     # Work on a copy of the store, from the feed cache only: nothing is written
     # anywhere, and the Fines API is not called.
     tmp = Path(tempfile.mkdtemp(prefix="evj-dry-"))
-    for name in ("ev-journal.sqlite", "fines-locations.geojson"):
-        if (s.data_dir / name).exists():
-            shutil.copy2(s.data_dir / name, tmp / name)
+    copy_store(s.data_dir, tmp)
     try:
         print(f"station feed: {away(s, r, tmp, _no_fetch)}")
         db = places.open_store(tmp)
@@ -962,7 +967,10 @@ def main() -> None:
     cmd = sys.argv[1] if len(sys.argv) > 1 else "loop"
     s = Settings.from_env()
     if cmd == "dry-run":
-        dry_run(s)
+        # On a copy: compute() keeps what it reads of finished days in the store.
+        with tempfile.TemporaryDirectory(prefix="evj-dry-") as tmp:
+            copy_store(s.data_dir, Path(tmp))
+            dry_run(replace(s, data_dir=Path(tmp)))
     elif cmd == "run":
         run(s)
     elif cmd == "import-ovms" and len(sys.argv) > 2:

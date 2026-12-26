@@ -159,3 +159,22 @@ def test_apply_fills_journeys_months_and_outputs():
 def test_setting():
     assert Settings.from_env({}).heat_vent_delta_c == 8.0
     assert Settings.from_env({"EVJ_HEAT_VENT_DELTA_C": "10"}).heat_vent_delta_c == 10.0
+
+
+def test_dry_run_leaves_the_store_alone(monkeypatch, tmp_path):
+    from ev_journal import __main__ as cli
+
+    store = tmp_path / "ev-journal.sqlite"
+    store.write_bytes(b"the store")
+    seen = []
+
+    def dry_run(s):
+        copy = s.data_dir / store.name
+        seen.append(copy.read_bytes())
+        copy.write_bytes(b"changed")
+
+    monkeypatch.setattr(cli, "dry_run", dry_run)
+    monkeypatch.setattr(cli.sys, "argv", ["ev-journal", "dry-run"])
+    monkeypatch.setenv("EVJ_DATA_DIR", str(tmp_path))
+    cli.main()
+    assert seen == [b"the store"] and store.read_bytes() == b"the store"
