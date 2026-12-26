@@ -26,6 +26,8 @@ SPEED_KPH = (0.0, 200.0)
 HV_V = (200.0, 450.0)  # 96 cells
 HV_A = (-600.0, 600.0)
 
+MAX_FAILED = 3  # after this many failed reads InfluxDB is down: no more in this run
+
 
 def init(db: sqlite3.Connection) -> None:
     """c is NULL for a journey without a reading."""
@@ -56,24 +58,24 @@ def fill_temps(
     """Set outside_c of each journey. read(start, end) gives (time, °C). A
     journey that is over for 2 days is read once and kept."""
     have = {(a, b): c for a, b, c in db.execute("SELECT start, end, c FROM journey_temps")}
-    failed = None
+    failed: list[Exception] = []
     for j in journeys:
         key = (j.start, j.end)
         if key in have:
             j.outside_c = have[key]
             continue
-        if failed:  # no more reads in this run, but the kept values still go out
+        if len(failed) >= MAX_FAILED:  # no more reads, but the kept values still go out
             continue
         try:
             j.outside_c = median_c(j, read(j.start, j.end))
         except Exception as e:
-            failed = e
+            failed.append(e)
             continue
         if j.end < now - KEEP_AFTER_MS:
             with db:  # one by one: a stopped first run goes on where it was
                 db.execute("INSERT INTO journey_temps VALUES (?, ?, ?)", (*key, j.outside_c))
     if failed:
-        raise failed
+        raise failed[0]
 
 
 def pieces(frames: list[dict]) -> list[tuple[int, float, float, float]]:

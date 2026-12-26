@@ -116,6 +116,25 @@ def test_a_failed_read_keeps_the_stored_values(db):
     assert js[0].outside_c == 3.0
 
 
+def test_one_bad_journey_does_not_hold_back_the_others(db):
+    js = [journey(T0 + i * DAY) for i in range(6)]
+    asked = []
+
+    def read(a, _b, bad=(T0,)):
+        asked.append(a)
+        if a in bad:
+            raise TimeoutError
+        return [(a, 4.0)]
+
+    with pytest.raises(TimeoutError):
+        fill_temps(db, js, read, T0)
+    assert [j.outside_c for j in js] == [None] + [4.0] * 5
+    asked.clear()
+    with pytest.raises(TimeoutError):  # InfluxDB is down: only a few tries
+        fill_temps(db, js, lambda a, b: read(a, b, [j.start for j in js]), T0)
+    assert len(asked) == 3
+
+
 def frames(t: int, minutes: float, kph, kw, step_ms: int = 1500) -> list[dict]:
     """Frames at 350 V. kph and kw: a number, or a function of the seconds."""
     out = []
