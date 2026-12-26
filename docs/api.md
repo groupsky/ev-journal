@@ -77,9 +77,15 @@ the first recompute is done). `null` means "use the computed label". `ev_journey
 newest first. Each item has the same fields as the items of `journeys` in the
 retained MQTT summary (`id`, `start`, `end`, `from`, `to`, `from_place_id`,
 `to_place_id`, `label`, `not_me`, `km`, `kwh_used`, `drive_min`, `waiting_min`, `charge_min`, `charges`,
-`kwh_charged`, `cost_eur`, `outside_temp_c`, `source`, `unlogged_km`). `outside_temp_c` is the median
+`kwh_charged`, `cost_eur`, `outside_temp_c`, `heat_min`, `heat_kwh_est`, `heat_eur_est`, `heat_quality`,
+`source`, `unlogged_km`). `outside_temp_c` is the median
 outside temperature while driving, `null` when none was logged. The MQTT summary holds only the last 10; this is
 for scrolling further back.
+
+`heat_kwh_est` and `heat_eur_est` are an **estimate** of the cabin heater while
+driving ([design.md](design.md#heating)). `heat_quality` is `ok`, `rough` (the
+heater power is from another temperature band) or `none` (no estimate: both
+are `null`). `heat_eur_est` is also `null` when a trip has no price.
 
 `source` is `live`, or `ovms` for a journey from the old exports
 ([ovms-trips.md](ovms-trips.md)). An `ovms` journey has `null` for `charges`,
@@ -377,8 +383,9 @@ gets `422`. Rules: [design.md](design.md#consumption).
 [design.md](design.md#heating)). One row per 5 °C band of the outside
 temperature at the journey start and per group, coldest band first:
 `{"band_c": [low, high], "preheat", "count", "preheat_kwh", "battery_kwh",
-"eur", "kwh_per_100km"}`. The means are of the preheat wall kWh, the journey
-battery kWh and the € of preheat + journey. A group of fewer than 3
+"eur", "kwh_per_100km", "heat_kwh_est"}`. The means are of the preheat wall kWh, the journey
+battery kWh, the € of preheat + journey, and the estimated cabin heater kWh
+while driving (over the journeys that have it). A group of fewer than 3
 journeys has only `count`; the means are `null`. A journey with no outside
 temperature reading in the hour before it is left out.
 

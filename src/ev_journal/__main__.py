@@ -27,6 +27,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from ev_journal import (
+    cabinheat,
     charges,
     cleanup,
     consumption,
@@ -99,6 +100,10 @@ def compute(s: Settings) -> Result:
         t = first_trip.get(p.journey)
         p.cost_eur = heating.cost(p, prices, t.price_eur_per_kwh if t else None)
     heating.totals(r, ps, ZoneInfo(s.tz))
+    try:
+        cabin_heat(s, db, r)
+    except Exception as e:  # extra fields: the rest of the run goes on
+        print(f"ev-journal: no heating estimate: {e!r}", file=sys.stderr)
     r.heating_rows = heating.journey_rows(r, outdoor)
     try:
         outside(s, db, r)
@@ -107,6 +112,23 @@ def compute(s: Settings) -> Result:
     home_charge_model(s, db, r, set(home), end, ovms_rows)
     advice(s, db, r, pl)
     return r
+
+
+def cabin_heat(s: Settings, db: Influx, r: Result) -> None:
+    """The cabin heater's kWh and € of each journey, estimated (#48)."""
+    tz = ZoneInfo(s.tz)
+    first = min((j.start for j in r.journeys if j.source == "live"), default=None)
+    if first is None:
+        return
+    days = daycache.DayCache(
+        places.store_path(s.data_dir),
+        tz,
+        "cabin_heat",
+        cabinheat.VERSION,
+        lambda a, b: cabinheat.summarize(*source.cabin_heat_frames(db, a, b), tz),
+    )
+    rows = days.days(datetime.fromtimestamp(first / 1000, tz).date(), days.today())
+    cabinheat.apply(r, rows, s.heat_vent_delta_c, tz)
 
 
 def outside(s: Settings, db: Influx, r: Result) -> None:
@@ -718,6 +740,10 @@ def print_heating(s: Settings, r: Result) -> None:
         f" mean battery kWh {mean([p.battery_kwh for p in ps if p.battery_kwh is not None])}"
     )
     since = int(time.time() * 1000) - 90 * source.DAY
+    live = [j for j in r.journeys if j.source == "live"]
+    quality = {q: sum(j.heat_quality == q for j in live) for q in ("ok", "rough", "none")}
+    kws = ", ".join(f"{b:+d}..{b + heating.BAND_C:+d} °C {kw:.2f}" for b, kw in r.heater_kw.items())
+    print(f"cabin heater estimate: journeys {quality}; heater kW by band: {kws or '-'}")
     print("preheat vs no preheat, commute journeys, last 90 days:")
     print("  band °C   preheat  n  preheat kWh  battery kWh  kWh/100km")
     for g in heating.compare([j for j in r.heating_rows if j["start"] >= since]):

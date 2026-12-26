@@ -55,6 +55,7 @@ environment points to.
 | `EVJ_TIMER_STEP_MIN` | step of the car's charge timer, minutes | `15` |
 | `EVJ_RESERVE_PCT` | SoC % added to the bad-day need | `10` |
 | `EVJ_PREHEAT` | `1` when a weekday preheat is set in the car | — |
+| `EVJ_HEAT_VENT_DELTA_C` | the cabin heater counts as on when the vent air is at least this many °C warmer than the cabin ([design](docs/design.md#heating)) | `8` |
 | `EVJ_PLUG_CHECK_AT` | time of the evening plug check, `HH:MM` local, or `none` (off) ([forecast](docs/forecast.md#plug-check)) | `22:30` |
 | `EVJ_TYRE_MAX_AGE_YEARS` | a tyre set older than this gets a warning ([api](docs/api.md#tyres)) | `6` |
 | `EVJ_TYRE_SWAP_C` | the season line for the tyre swap hint, °C | `7` |

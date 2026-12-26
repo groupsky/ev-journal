@@ -98,6 +98,11 @@ class Journey:
     preheat_kwh: float = 0.0  # wall kWh of the preheats before it (heating.totals)
     preheat_eur: float = 0.0
     outside_c: float | None = None  # consumption.fill_temps()
+    # The cabin heater while driving, an estimate: cabinheat.apply()
+    heat_min: float | None = None
+    heat_kwh_est: float | None = None
+    heat_eur_est: float | None = None
+    heat_quality: str = "none"  # or "ok", "rough"
 
     @property
     def id(self) -> int:
@@ -224,6 +229,9 @@ class Month:
     # filled by heating.totals()
     preheat_kwh: float = 0.0
     preheat_eur: float = 0.0
+    # filled by cabinheat.apply(); None: no journey with an estimate
+    heat_kwh_est: float | None = None
+    heat_eur_est: float | None = None
 
     @property
     def eur_per_100km(self) -> float | None:
@@ -271,6 +279,7 @@ class Result:
     rhythm: dict | None = None  # forecast.plan: hols, ranges, picks for ways.next_trip
     preheats: list = field(default_factory=list)  # heating.Preheat, oldest first
     heating_rows: list = field(default_factory=list)  # heating.journey_rows
+    heater_kw: dict = field(default_factory=dict)  # cabinheat.heater_kw: outside band → kW
 
 
 class Track:

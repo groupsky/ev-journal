@@ -365,6 +365,29 @@ def home_charge_rows(db: Influx, start: int) -> list[dict]:
     )
 
 
+def cabin_heat_frames(db: Influx, start: int, end: int) -> tuple[list[dict], list[dict]]:
+    """The air temperatures with the car on, and per 10 s the speed, ignition
+    and battery power, for the cabin heater estimate (#48)."""
+    from ev_journal.cabinheat import STILL_MS
+
+    air = _windowed(
+        db,
+        "SELECT vent_driver_c, cabin_c, outdoor_c FROM ioniq"
+        " WHERE \"group\" = 'hvac' AND state = 'active'",
+        start,
+        end,
+    )
+    still = []
+    for t0 in range(start, end, DAY):  # at most 8,640 rows a day, under the row limit
+        still += db.query(
+            "SELECT max(speed_kph) AS speed_kph, min(ignition) AS ignition, mean(hv_a) AS hv_a,"
+            " mean(hv_v) AS hv_v FROM ioniq WHERE \"group\" = 'bms/2101' AND state = 'active'"
+            f" AND time >= {t0}ms AND time < {min(t0 + DAY, end)}ms"
+            f" GROUP BY time({STILL_MS}ms) fill(none)"
+        )
+    return air, still
+
+
 HEATER_BUCKET = "10m"
 HEATER_BUCKET_MS = 10 * 60_000
 
