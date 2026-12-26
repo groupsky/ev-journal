@@ -5,6 +5,7 @@ Rules and the numbers behind them: docs/home-charge.md.
 
 import statistics
 from dataclasses import dataclass
+from datetime import date
 
 MIN = 60_000
 RUNNING_MS = 5 * MIN  # the last charging minute is this recent: the charge runs
@@ -17,6 +18,7 @@ DEFAULT_RATIO = 0.90
 DEFAULT_OVERHEAD = 1.0
 DEFAULT_KWH_PER_PCT = 0.30
 MEDIAN_MONTHS = 3
+MIN_CAPACITY_CHARGES = 3  # a month's capacity needs this many charges that count
 
 
 @dataclass
@@ -109,6 +111,27 @@ class Model:
 def kwh_per_pct(hc: list[HomeCharge]) -> float | None:
     vals = [c.battery_kwh / c.dsoc for c in hc if c.dsoc >= MIN_SOC_STEP]
     return statistics.median(vals) if vals else None
+
+
+def capacity(hc: list[HomeCharge], today: date, months: int) -> list[dict]:
+    """The battery capacity estimate of the last `months` months with this
+    one, oldest first: kwh_per_pct of the month's charges × 100. The rows
+    begin at the first month with a charge that counts."""
+    by: dict[str, list[HomeCharge]] = {}
+    for c in hc:
+        if c.dsoc >= MIN_SOC_STEP:
+            by.setdefault(c.month, []).append(c)
+    if not by:
+        return []
+    n = today.year * 12 + today.month - 1  # months since year 0
+    keys = [f"{i // 12:04d}-{i % 12 + 1:02d}" for i in range(n - months + 1, n + 1)]
+    out = []
+    for key in (k for k in keys if k >= min(by)):
+        cs = by.get(key, [])
+        enough = len(cs) >= MIN_CAPACITY_CHARGES
+        kwh = round(kwh_per_pct(cs) * 100, 1) if enough else None
+        out.append({"month": key, "capacity_kwh": kwh, "count": len(cs)})
+    return out
 
 
 def fit(hc: list[HomeCharge]) -> Model:

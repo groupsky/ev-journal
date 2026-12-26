@@ -18,7 +18,7 @@ missing or wrong token gets `401`.
 call only the proxy (`POST /proxy/road`, `POST /proxy/routes`) and these
 GETs: `/places`, `/advice`, `/journeys`, `/journeys/days`,
 `/journeys/{id}/track`, `/charges`, `/upkeep`, `/tyres`, `/tyres/daily`,
-`/health/daily`, `/health/fan`.
+`/health/daily`, `/health/fan`, `/health/capacity`.
 Any other call with it gets `403`. The full token may call everything.
 
 ## Places and routes
@@ -341,6 +341,13 @@ more than 10 years, gets `422`.
 `{"month": "YYYY-MM", "step", "count", "fan_feedback_median"}`, over the last
 `months` months with this one, oldest first. A slower fan at the same step
 over the months is the sign to look for.
+
+`GET /health/capacity?months=24` gives an **estimate** of the battery capacity
+per month: `{"month": "YYYY-MM", "capacity_kwh", "count"}`, over the last
+`months` months with this one, oldest first, from the first month with a
+charge that counts. `count` is the number of home charges with a gain of 20 %
+or more; under 3 of them `capacity_kwh` is `null`. Before the first
+recompute the list is empty.
 
 The first request of a long range reads the history from InfluxDB once and
 can take a while.

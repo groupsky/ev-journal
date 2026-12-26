@@ -196,6 +196,23 @@ The car app draws battery health trends from `/health/daily` and
     ([homy#1485](https://github.com/groupsky/homy/issues/1485)).
   - Fan: per month and `fan_status` step 1–9, the frame count and the median
     `fan_feedback`.
+- **Capacity per month** (`/health/capacity`,
+  [#100](https://github.com/groupsky/ev-journal/issues/100)): an
+  **estimate**. Per home charge, battery kWh ÷ BMS % gained (both from the
+  car: `energy_in_kwh`, `soc_start` and `soc_end` of `ioniq_sessions`); the
+  median of the month's charges × 100. It is the `kwh_per_pct` of
+  [home-charge.md](home-charge.md#drift), so both pages show the same number.
+  - Only charges with a gain of **20 % or more** count. The % has steps of
+    0.5, so a smaller gain gives an error of more than 2.5 %.
+  - A month with fewer than 3 such charges has `null`, with its `count`.
+  - On the real data (the table in home-charge.md) the 4 months 2026-07 to
+    2026-10 gave 30.3, 30.4, 30.4 and 30.9 kWh, a spread of 2 %, with no
+    known change of the battery. So a small change from one month to the
+    next is noise; look at the trend over many months.
+  - It is kWh for 0 to 100 BMS %, not what the driver can use: the display %
+    has another scale. The number moves with temperature and with the power
+    of the charge. Away charges and the OVMS charges are left out: fast
+    charging is another condition, and the OVMS data has no kWh counter.
 - **Garbage frames:** a value outside its physical bounds is dropped. Cell
   voltage 1–5 V and module temperatures −40–100 °C (so a spread of 0–140 °C)
   are the bounds of homy's `ioniq-cell-health` bot; a cell pair with max
