@@ -60,7 +60,7 @@ duplicates. Times are epoch milliseconds. All numbers are floats.
 | `kwh_used` | sum of trip kWh |
 | `kwh_charged` | kWh into the battery on the way |
 | `trips` | number of trips |
-| `source`, `unlogged_km` | as in [api.md](api.md#journey-list); an `ovms` journey has no charge and preheat fields |
+| `source`, `unlogged_km` | as in [api.md](api.md#journey-list); an `ovms` journey has no charge, waiting and preheat fields |
 | `label` | `commute` or `other` |
 | `cost_eur`, `price_estimated` | the price ([price.md](price.md)) |
 | `label_by_hand` | `true` when the label was set through the API |

@@ -60,8 +60,8 @@ time, each time once, no row with `odometer` = 0.
   import.
 
 `null` stands for all that the exports do not tell. A journey has no
-`charges`, `charge_min`, `kwh_charged` and `cost_eur`, and no `waiting_min` when
-it has a stop. It has no `kwh_used` when
+`charges`, `charge_min`, `waiting_min` (a part of a stop could be charging),
+`kwh_charged` and `cost_eur`. It has no `kwh_used` when
 one of its trips has none. A month has no kWh charged, no money and no preheat;
 its `kwh_used` is the sum of the trips that have kWh, and its `kwh_per_100km`
 leaves out the km without kWh.

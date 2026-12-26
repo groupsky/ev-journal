@@ -491,7 +491,7 @@ class JourneyItem(BaseModel):
     km: float
     kwh_used: float | None = Field(description="null when a part of an old journey has none.")
     drive_min: int | None = Field(description="null when none of the driving was logged.")
-    waiting_min: int | None = Field(description="null for an old journey with a stop.")
+    waiting_min: int | None = Field(description="null for an old journey: not known.")
     charge_min: int | None = Field(description="null for an old journey: not known.")
     charges: int | None = Field(description="null for an old journey: not known.")
     kwh_charged: float | None = Field(description="null for an old journey: not known.")

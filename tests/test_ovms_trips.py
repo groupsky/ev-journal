@@ -118,7 +118,7 @@ def test_unlogged_rise_over_a_gap(tmp_path):
     month = next(x for x in influx_lines(only) if x.startswith("ev_month"))
     assert "km=147" in month and "kwh_used" not in month  # not 0
     # Between the two: a stop, and maybe a charge in it.
-    assert journey_item(j)["waiting_min"] is None and alone["waiting_min"] == 0
+    assert journey_item(j)["waiting_min"] is None and alone["waiting_min"] is None
 
 
 def test_odometer_zero_is_ignored(tmp_path):

@@ -1166,7 +1166,7 @@
                 "type": "null"
               }
             ],
-            "description": "null for an old journey with a stop.",
+            "description": "null for an old journey: not known.",
             "title": "Waiting Min"
           }
         },
