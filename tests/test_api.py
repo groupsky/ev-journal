@@ -218,7 +218,7 @@ def item(i, t=None, **kw):
         "id": t or 1_000_000 * (i + 1), "start": f"s{i}", "end": f"e{i}", "from": "Test Bay",
         "to": None, "from_place_id": "1", "to_place_id": None, "label": None, "not_me": False,
         "km": 1.0, "kwh_used": 0.2, "drive_min": 3, "waiting_min": 0, "charge_min": 0,
-        "charges": 0, "kwh_charged": 0.0, "cost_eur": None, **kw,
+        "charges": 0, "kwh_charged": 0.0, "cost_eur": None, "outside_temp_c": None, **kw,
     }  # fmt: skip
 
 

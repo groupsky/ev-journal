@@ -1048,6 +1048,18 @@
             "title": "Not Me",
             "type": "boolean"
           },
+          "outside_temp_c": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Median outside temperature while driving, \u00b0C. null when none was logged.",
+            "title": "Outside Temp C"
+          },
           "start": {
             "title": "Start",
             "type": "string"
@@ -1097,7 +1109,8 @@
           "charge_min",
           "charges",
           "kwh_charged",
-          "cost_eur"
+          "cost_eur",
+          "outside_temp_c"
         ],
         "title": "JourneyItem",
         "type": "object"
@@ -2089,6 +2102,44 @@
           "normal_error_kwh"
         ],
         "title": "Score",
+        "type": "object"
+      },
+      "SpeedBand": {
+        "properties": {
+          "km": {
+            "description": "Km at a steady speed in this band.",
+            "title": "Km",
+            "type": "number"
+          },
+          "kwh_per_100km": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Battery kWh per 100 km, with heating and all else the battery feeds. Null under 5 km.",
+            "title": "Kwh Per 100Km"
+          },
+          "speed_from_kph": {
+            "title": "Speed From Kph",
+            "type": "integer"
+          },
+          "speed_to_kph": {
+            "description": "Not included: the next band begins here.",
+            "title": "Speed To Kph",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "speed_from_kph",
+          "speed_to_kph",
+          "km",
+          "kwh_per_100km"
+        ],
+        "title": "SpeedBand",
         "type": "object"
       },
       "Suggestion": {
@@ -3609,6 +3660,85 @@
           }
         },
         "summary": "Post Command"
+      }
+    },
+    "/consumption/speed": {
+      "get": {
+        "description": "kWh/100 km by speed band over the days, slowest band first. Only\ndriving at a steady speed counts. At most 400 days. Rules: docs/design.md.",
+        "operationId": "get_consumption_speed_consumption_speed_get",
+        "parameters": [
+          {
+            "description": "First local day.",
+            "in": "query",
+            "name": "from",
+            "required": true,
+            "schema": {
+              "description": "First local day.",
+              "format": "date",
+              "title": "From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Last local day.",
+            "in": "query",
+            "name": "to",
+            "required": true,
+            "schema": {
+              "description": "Last local day.",
+              "format": "date",
+              "title": "To",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SpeedBand"
+                  },
+                  "title": "Response Get Consumption Speed Consumption Speed Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Get Consumption Speed"
       }
     },
     "/health/capacity": {

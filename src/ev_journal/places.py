@@ -62,6 +62,7 @@ def open_store(data_dir: Path) -> sqlite3.Connection:
     db.executescript(SCHEMA)
     from ev_journal import (
         charges,
+        consumption,
         daycache,
         health,
         ovms,
@@ -71,6 +72,7 @@ def open_store(data_dir: Path) -> sqlite3.Connection:
 
     charges.init(db)
     ovms.init(db)
+    consumption.init(db)
     daycache.init(db)
     health.init(db)
     upkeep.init(db)

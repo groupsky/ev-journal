@@ -228,6 +228,39 @@ The car app draws battery health trends from `/health/daily` and
   read, not InfluxDB aggregates, so the rules stay in Python and the tests
   check them with made-up frames.
 
+## Consumption
+
+From [#97](https://github.com/groupsky/ev-journal/issues/97), to see what the
+outside temperature and the speed do to kWh/100 km.
+
+- **Outside temperature of a journey** (`outside_temp_c`): the median of the
+  readings of `ambient` (`c`) and `hvac` (`outdoor_c`) inside its trips, so not
+  of the stops. Both groups read the same sensor. Readings outside −39–60 °C
+  are dropped (a wrong frame reads −40). `null` when there is none. A
+  journey that ended more than 2 days ago is read once and kept in the SQLite
+  table `journey_temps`. When a read fails, that journey is `null` and
+  is read again on the next run. After 3 failed reads a run reads no more.
+- **kWh/100 km by speed** (`/consumption/speed`), from the `bms/2101` frames
+  above 3 km/h: `speed_kph`, and the battery power `hv_a` × `hv_v` (above 0
+  is out of the battery).
+  - The frames (about one each 1.5 s) are cut into pieces of 10 s. A gap of
+    over 5 s ends a piece without counting it. A stop shorter than that is
+    not seen. No piece goes over midnight.
+  - **Steady:** a piece counts when its highest and lowest speed are at most
+    5 km/h apart and it ends at most 2 km/h from where it began (one step of
+    the value is 1.6 km/h). So speeding up and braking stay out. A slower
+    change still counts: when a driver speeds up gently and brakes harder,
+    the table reads a little high. Hills cancel over many km.
+  - Km and kWh are summed over each piece. It goes into the 10 km/h band of
+    its mean speed.
+  - A band needs 5 km, else `kwh_per_100km` is `null`.
+  - The kWh are all that the battery gives: motor, heating, the 12 V side.
+    So a band driven mostly in winter reads higher.
+  - The limits are not checked on the real data yet
+    ([#103](https://github.com/groupsky/ev-journal/issues/103)).
+  - The km and kWh per day and band are kept like the
+    [health series](#health-series). A request takes at most 400 days.
+
 ## Heating
 
 The cost of a preheat on the plug, and "preheat on the plug or heat while
@@ -276,7 +309,7 @@ driving?" ([#47](https://github.com/groupsky/ev-journal/issues/47)).
 
 ## Storage and outputs
 
-- The store (places, routes, upkeep items, tyre sets and swaps, labels, the health days cache, prices, answers, commands, sent notice ids, the imported OVMS charges) is **one SQLite file** in a volume. Everything else is derived and recomputed.
+- The store (places, routes, upkeep items, tyre sets and swaps, labels, the day rows and journey temperatures read from InfluxDB, prices, answers, commands, sent notice ids, the imported OVMS charges) is **one SQLite file** in a volume. Everything else is derived and recomputed.
 - Outputs:
   - InfluxDB measurements written with the write user, like `ioniq_charges`: one row per trip, per journey and per month, and track points for maps. Grafana dashboards in homy read them.
   - A retained MQTT summary (the last 10 journeys, the month, cost per kWh and per 100 km for all time and the last 30 days, the upkeep items that are due, and the tyre set on now with its hint) for a Home Assistant view in homy.

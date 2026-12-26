@@ -85,6 +85,7 @@ class Journey:
     not_me: bool = False  # the forecast does not learn from it
     preheat_kwh: float = 0.0  # wall kWh of the preheats before it (heating.totals)
     preheat_eur: float = 0.0
+    outside_c: float | None = None  # consumption.fill_temps()
 
     @property
     def id(self) -> int:
