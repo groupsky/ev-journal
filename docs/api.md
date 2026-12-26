@@ -17,8 +17,8 @@ missing or wrong token gets `401`.
 **The car token** is the content of `EVJ_CAR_TOKEN_FILE` (optional). It may
 call only the proxy (`POST /proxy/road`, `POST /proxy/routes`) and these
 GETs: `/places`, `/advice`, `/journeys`, `/journeys/days`,
-`/journeys/{id}/track`, `/charges`, `/upkeep`, `/tyres`, `/health/daily`,
-`/health/fan`.
+`/journeys/{id}/track`, `/charges`, `/upkeep`, `/tyres`, `/tyres/daily`,
+`/health/daily`, `/health/fan`.
 Any other call with it gets `403`. The full token may call everything.
 
 ## Places and routes
@@ -440,6 +440,7 @@ when it is time to swap. See [design.md](design.md#tyres).
 | method | path | does |
 |---|---|---|
 | `GET` | `/tyres` | `km_now`, the `fitted` set, `hint`, `age_warning` and all `sets` |
+| `GET` | `/tyres/daily` | temperature and pressure of each tyre, by day |
 | `GET` | `/tyres/sets` | all sets, by name |
 | `POST` | `/tyres/sets` | create; the server picks the id |
 | `PUT` | `/tyres/sets/{id}` | change |
@@ -475,6 +476,16 @@ retired), or with fewer days of readings.
 `POST /tyres/swaps`: `date` defaults to today and `km` to `km_now`; `422`
 when there is no km at all or no such set. The set that was on before comes
 off at the same moment.
+
+`GET /tyres/daily?from=YYYY-MM-DD&to=YYYY-MM-DD` gives one row per local day
+with tyre readings, oldest first: `{"day", "set_id", "swap", "fl", "fr", "rl",
+"rr"}`. Each wheel has `cold_bar` (the first new pressure after a park of 6 h
+or more), `temp_c_max` and `bar_max` (the highest while driving) and
+`warmer_c` (how much warmer it is than the median of the other three while
+driving). A value is `null` when the car gave no valid one, never 0. `set_id` is the set that is on.
+On the day of a swap, `swap` is true and all values are `null`. Compare
+only days with the same `set_id`. `from` after `to`, or more than 400 days,
+gets `422`. Rules: [design.md](design.md#tyre-readings-by-day).
 
 ## Advice
 

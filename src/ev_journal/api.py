@@ -25,7 +25,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
-from ev_journal import charges, forecast, heating, proxy, tyres, upkeep, ways
+from ev_journal import charges, forecast, heating, proxy, tyredays, tyres, upkeep, ways
 from ev_journal import places as store
 from ev_journal.geo import dist_m
 
@@ -33,6 +33,7 @@ Kind = Literal["home", "work", "station", "other"]
 SUGGEST_RADIUS_M = 100.0
 SUGGEST_MIN_VISITS = 3
 PROXY_MAX_POINTS = 500
+MAX_DAYS = 400  # the longest range of a daily series that reads raw frames
 # What the car token may call (#70): the proxy and the GETs the car reads.
 CAR_ROUTES = {
     ("POST", "/proxy/road"),
@@ -48,6 +49,7 @@ CAR_ROUTES = {
             "/charges",
             "/upkeep",
             "/tyres",
+            "/tyres/daily",
             "/health/daily",
             "/health/fan",
         )
@@ -618,6 +620,33 @@ class TyreSwap(BaseModel):
     created_at: int
 
 
+class TyreWheel(BaseModel):
+    """One wheel on one day. A value is null when the car gave no valid one."""
+
+    cold_bar: float | None = Field(
+        description="The first new pressure after a park of 6 h or more, bar."
+    )
+    temp_c_max: float | None = Field(description="The highest tyre temperature in a drive, °C.")
+    bar_max: float | None = Field(description="The highest pressure in a drive, bar.")
+    warmer_c: float | None = Field(
+        description="Median of this tyre's temperature − the median of the other three, while"
+        " driving, °C. A wheel that is warmer on most days can be a dragging brake."
+    )
+
+
+class TyreDay(BaseModel):
+    day: str = Field(description="Local day, YYYY-MM-DD.")
+    set_id: str | None = Field(description="The tyre set on at the end of the day; see /tyres.")
+    swap: bool = Field(
+        description="A set swap on this day: all values are null, and the values after it are"
+        " not comparable with the ones before."
+    )
+    fl: TyreWheel = Field(description="Front left.")
+    fr: TyreWheel = Field(description="Front right.")
+    rl: TyreWheel = Field(description="Rear left.")
+    rr: TyreWheel = Field(description="Rear right.")
+
+
 def _place(r: sqlite3.Row) -> Place:
     return Place(
         id=r["id"],
@@ -719,6 +748,7 @@ def create_app(
     road_proxy: Callable[[list[tuple[float, float, float]]], dict] | None = None,
     routes_proxy: Callable[[tuple, tuple, int | None], dict] | None = None,
     limit: proxy.RateLimit | None = None,
+    tyre_days: Callable[[date, date], dict[str, dict]] = lambda _a, _b: {},
 ) -> FastAPI:
     """stops gives the (t, lat, lon) of journey ends from the last recompute,
     journeys the (start, end) of each journey, advice the last advice,
@@ -736,7 +766,8 @@ def create_app(
     car_token may call only CAR_ROUTES. road_proxy answers POST /proxy/road
     for (lat, lon, at ms) points and routes_proxy POST /proxy/routes for
     (origin, destination, departure ms); None: no key, 503. limit counts
-    the proxy calls per token (#70)."""
+    the proxy calls per token (#70). tyre_days gives the tyre readings per
+    day (tyredays.summarize, #101)."""
     tyre_rules = tyre_rules or tyres.Rules()
 
     def db():
@@ -963,6 +994,10 @@ def create_app(
     def delete_route(route_id: str, version: int | None = None, conn=Depends(db)):
         return remove(conn, "routes", route_id, version)
 
+    def day_range(first: date, last: date) -> None:
+        if last < first or (last - first).days >= MAX_DAYS:
+            raise Fail(422, f"need from <= to and at most {MAX_DAYS} days")
+
     def upkeep_cols(p: UpkeepIn) -> dict:
         return {
             "name": p.name,
@@ -1080,6 +1115,17 @@ def create_app(
     def get_tyres(conn=Depends(db)):
         """The set on now, km and age of each set, and the season-swap hint."""
         return tyre_view(conn)
+
+    @r.get("/tyres/daily", response_model=list[TyreDay])
+    def get_tyres_daily(
+        from_: date = Query(alias="from", description="First local day."),
+        to: date = Query(description="Last local day."),
+        conn=Depends(db),
+    ):
+        """Pressure and temperature of each tyre, one row per local day with
+        readings, oldest first. At most 400 days. Rules: docs/design.md."""
+        day_range(from_, to)
+        return tyredays.with_sets(tyre_days(from_, to), tyres.load(conn)[1])
 
     @r.get("/tyres/sets", response_model=list[TyreSet])
     def list_tyre_sets(conn=Depends(db)):
