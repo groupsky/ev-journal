@@ -202,6 +202,10 @@ def test_the_worse_of_the_two_hours_around_the_pass_counts():
     for fogs in ((150, 9000), (9000, 150)):
         assert level("visibility", *fogs) == ("RED", ["fog"])
     assert level("dew_point_2m", -9, -9) == ("GREEN", [])
+    # The gap is of one hour: not the air of one and the dew point of the other.
+    hourly = meteo(1, -2, 0, 9000)["hourly"]
+    hourly["temperature_2m"][31], hourly["dew_point_2m"][31] = 5, 2
+    assert rc.estimate(hourly, hourly["time"][30] + 1800, rc.Rules()) == ("GREEN", [])
 
 
 def test_a_pass_on_the_hour_uses_only_that_hour():
