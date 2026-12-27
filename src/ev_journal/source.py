@@ -29,6 +29,14 @@ def trips(db: Influx) -> list[Trip]:
     ]
 
 
+def _charging_ms(r: dict) -> int:
+    """The charging time of a charge row, whose start and end span the whole
+    stop. 0 when it is not known: a slow charge while the car slept, so a stop
+    of over 30 min ends the journey (#118)."""
+    sec = _f(r.get("duration_sec")) if r.get("duration_is_charge") else None
+    return round((sec or 0) * 1000)
+
+
 def charges(db: Influx) -> list[Charge]:
     rows = db.query("SELECT * FROM ioniq_sessions WHERE kind = 'charge'")
     return [
@@ -39,6 +47,7 @@ def charges(db: Influx) -> list[Charge]:
             type=r.get("charge_type") or "unknown",
             soc_start=_f(r.get("soc_start")),
             soc_end=_f(r.get("soc_end")),
+            charging_ms=_charging_ms(r),
         )
         for r in rows
         if r.get("end_ts") is not None

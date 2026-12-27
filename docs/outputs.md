@@ -13,8 +13,10 @@ for the next good run.
 ## Rules
 
 - **Trip**: one `trip` row of `ioniq_sessions`.
-- **Stop**: the time between two trips. Its charging time is the overlap with
-  the `charge` rows of `ioniq_sessions`.
+- **Stop**: the time between two trips. A `charge` row of `ioniq_sessions`
+  covers the whole stop. Its charging time is `duration_sec` when
+  `duration_is_charge` is true (at most the stop); else the time is not known
+  and counts as 0, so the whole stop counts as not charging (#118).
 - **Journey** ends at a stop where the car is **more than 30 min not
   charging**, or at a stop **at home with a charge**. A short stop at home
   without a charge does not end the journey. Charges in the stops inside a
@@ -60,8 +62,8 @@ for the next good run.
 | `end_ts` | arrival time, ms |
 | `km` | sum of trip km |
 | `drive_min` | time in trips |
-| `waiting_min` | time not charging in the stops inside |
-| `charge_min` | time charging in the stops inside |
+| `waiting_min` | time not charging in the stops inside, with the charges whose time is not known |
+| `charge_min` | time charging in the stops inside, as far as it is known |
 | `charges` | number of charges on the way |
 | `kwh_used` | sum of trip kWh |
 | `kwh_charged` | kWh into the battery on the way |

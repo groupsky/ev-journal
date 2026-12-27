@@ -28,6 +28,7 @@ Raw data in InfluxDB is kept forever. GPS: about 2,300 points per driving hour, 
 | outing | from home back to home, can span days | the car is home again |
 
 - A charge on the way is part of the journey. Only the time *not charging* counts toward the 30 min. A 40 min DC charge plus a 15 min coffee stays inside the journey.
+- A `charge` row of homy covers the **whole stop**, from the end of the trip to the next movement. The charging time is its `duration_sec`, and only when `duration_is_charge` is true ([#118](https://github.com/groupsky/ev-journal/issues/118)). When it is false, the car slept while it charged and the time is not known. Then no time counts as charging, so a stop of more than 30 min ends the journey: a fast charge on the way keeps the car awake, so an unknown time is mostly a slow charge at a destination.
 - A charge at the destination (the car stays parked after it) ends the journey on arrival. A home charge always ends the journey and the outing.
 - A journey shows: km, drive time, waiting time, charge time, number of charges, kWh used, kWh charged on the way, and price.
 - **Commute** = a journey between the home and work places (or along the saved route used for it) on a workday. Everything else is "other". A label can be changed by hand. A journey can be marked "not me", and the forecast then does not learn from it.
