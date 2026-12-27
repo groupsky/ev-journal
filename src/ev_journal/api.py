@@ -24,6 +24,7 @@ from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from starlette.datastructures import Headers
 
 from ev_journal import (
     charges,
@@ -68,6 +69,23 @@ CAR_ROUTES = {
         )
     ),
 }
+
+
+class TokenFirst:
+    """Answers 401 to every call without a good token, before the body is
+    read. who tells whose token an Authorization header has, or None."""
+
+    def __init__(self, app, who: Callable[[str], str | None]):
+        self.app, self.who = app, who
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http":
+            who = self.who(Headers(scope=scope).get("authorization", ""))
+            if who is None:
+                answer = JSONResponse({"detail": "missing or wrong token"}, status_code=401)
+                return await answer(scope, receive, send)
+            scope.setdefault("state", {})["who"] = who
+        await self.app(scope, receive, send)
 
 
 class Error(BaseModel):
@@ -860,18 +878,20 @@ def create_app(
     def same(got: str, want: str | None) -> bool:
         return bool(want) and hmac.compare_digest(got.encode(), want.encode())
 
-    def auth(request: Request):
-        scheme, _, got = request.headers.get("authorization", "").partition(" ")
+    def who(header: str) -> str | None:
+        scheme, _, got = header.partition(" ")
         got = got.strip() if scheme.lower() == "bearer" else ""
         if same(got, token):
-            request.state.who = "full"
-        elif same(got, car_token):
-            request.state.who = "car"
-            route = request.scope.get("route")
-            if (request.method, getattr(route, "path", None)) not in CAR_ROUTES:
-                raise Fail(403, "the car token may not call this")
-        else:
-            raise Fail(401, "missing or wrong token")
+            return "full"
+        return "car" if same(got, car_token) else None
+
+    def allowed(request: Request):
+        """What the car token may call; TokenFirst has checked the token."""
+        if request.state.who == "full":
+            return
+        route = request.scope.get("route")
+        if (request.method, getattr(route, "path", None)) not in CAR_ROUTES:
+            raise Fail(403, "the car token may not call this")
 
     def rate(request: Request):
         if limit is None:
@@ -889,7 +909,9 @@ def create_app(
             print(f"ev-journal: proxy call failed: {e}", file=sys.stderr)
             raise Fail(502, "the outside call failed") from None
 
-    app = FastAPI(title="ev-journal", version="1")
+    # No pages of the API itself: docs/openapi.json is in the repo.
+    app = FastAPI(title="ev-journal", version="1", docs_url=None, redoc_url=None, openapi_url=None)
+    app.add_middleware(TokenFirst, who=who)
 
     @app.exception_handler(Fail)
     def on_fail(_request, e: Fail):
@@ -901,7 +923,7 @@ def create_app(
         return JSONResponse({"detail": "; ".join(msgs)}, status_code=422)
 
     r = APIRouter(
-        dependencies=[Depends(auth)],
+        dependencies=[Depends(allowed)],
         responses={
             401: {"model": Error},
             403: {"model": Error},
