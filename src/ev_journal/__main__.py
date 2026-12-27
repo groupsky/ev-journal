@@ -1049,7 +1049,9 @@ def main() -> None:
 
         tz, next_run = ZoneInfo(s.tz), 0
         now = int(time.time() * 1000)
-        next_check = plugcheck.next_at(now, s.plug_check_at, tz) if s.plug_check_at else None
+        next_check = None
+        if s.plug_check_at:  # also a check that the restart has just missed (#117)
+            next_check = plugcheck.next_at(now - plugcheck.LATE_MS, s.plug_check_at, tz)
         while True:
             now = int(time.time() * 1000)
             if next_check is not None and now >= next_check:

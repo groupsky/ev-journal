@@ -334,7 +334,11 @@ The loop wakes up for the check time; it does not wait for its next run. The
 check runs once per evening: when it fails, or the car comes home later, no
 second check follows. Each notice has the id `plug_check:<local date>`; the
 SQLite store keeps every sent id, so a second run or a restart never sends
-it again. `dry-run` prints what the check would decide now, and why.
+it again. When ev-journal starts less than 2 hours after the check time, it
+does the check of that evening at once, because it may have been missed
+(#117). So a restart can also send the notice when the first check sent none
+and the cable came out after it. After 2 hours or more the check of that
+evening is left out. `dry-run` prints what the check would decide now, and why.
 
 ### Does the meter show the cable?
 

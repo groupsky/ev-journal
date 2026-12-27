@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo
 from ev_journal.homecharge import ON_W
 
 KIND = "plug_check"
+LATE_MS = 2 * 3_600_000  # a start this soon after the check time still does the check
 TEXT_OUT = "Колата не е включена за зареждане."
 TEXT_UNKNOWN = "Не виждам дали колата е включена."
 

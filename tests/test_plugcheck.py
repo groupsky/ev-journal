@@ -1,3 +1,5 @@
+import sys
+from dataclasses import replace
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -164,3 +166,73 @@ def test_check_publishes_one_notice_not_retained(monkeypatch, tmp_path):
 )
 def test_check_sends_nothing(monkeypatch, tmp_path, kind, fake):
     assert run_check(monkeypatch, tmp_path, kind, **fake) == []
+
+
+HOUR = 3_600_000
+
+
+def loop_checks(monkeypatch, tmp_path, start, hours, plug_check=None):
+    """The loop from start (ms) on, with a made-up clock, for some hours.
+    Returns the check times it was called with."""
+    from ev_journal import __main__ as cli
+    from ev_journal.journeys import Result
+
+    s = Settings.from_env({"EVJ_DATA_DIR": str(tmp_path), "EVJ_MQTT_URL": "mqtt://broker"})
+    clock, checks = [start / 1000], []
+
+    class Stop(BaseException):
+        pass
+
+    def sleep(x):
+        clock[0] += x
+        if clock[0] * 1000 > start + hours * HOUR:
+            raise Stop
+
+    def check(s, at):
+        checks.append(at)
+        if plug_check:
+            plug_check(s, at)
+
+    with monkeypatch.context() as m:
+        m.setattr(cli.time, "time", lambda: clock[0])
+        m.setattr(cli.time, "sleep", sleep)
+        m.setattr(cli, "run", lambda s, got: got(Result([], [], [], [])))
+        m.setattr(cli, "plug_check", check)
+        m.setattr(cli.Settings, "from_env", classmethod(lambda c: replace(s, tz=TZ.key)))
+        m.setattr(sys, "argv", ["ev-journal", "loop"])
+        with pytest.raises(Stop):
+            cli.main()
+    return checks
+
+
+@pytest.mark.parametrize(
+    ("start", "tonight"),
+    [
+        ((2026, 1, 10, 22, 29, 50), True),
+        ((2026, 1, 10, 22, 30, 0), True),
+        ((2026, 1, 10, 22, 30, 20), True),
+        ((2026, 1, 11, 0, 29, 0), True),  # after midnight: still this evening's check
+        ((2026, 1, 11, 0, 31, 0), False),
+        ((2026, 1, 11, 1, 30, 0), False),  # 3 hours after
+    ],
+)
+def test_a_restart_near_the_check_time_keeps_the_check(monkeypatch, tmp_path, start, tonight):
+    first, second = ms(2026, 1, 10, 22, 30), ms(2026, 1, 11, 22, 30)
+    checks = loop_checks(monkeypatch, tmp_path, ms(*start), 25)
+    assert checks == ([first] if tonight else []) + [second]
+
+
+def test_a_restart_after_a_sent_notice_sends_no_second_one(monkeypatch, tmp_path):
+    from ev_journal import __main__ as cli
+    from ev_journal import mqtt
+    from ev_journal.journeys import Result
+
+    sent = []
+    r = Result(trips=[], journeys=[], outings=[], months=[])
+    monkeypatch.setattr(cli, "compute", lambda s: r)
+    monkeypatch.setattr(cli, "plug_decision", lambda s, r, now: ("text", "why"))
+    monkeypatch.setattr(mqtt, "publish", lambda url, m, topic, retain: sent.append(m["id"]))
+    real, at = cli.plug_check, ms(2026, 1, 10, 22, 30)
+    for start in (at - 10_000, at + 5 * 60_000, at + 10 * 60_000):  # two restarts
+        assert loop_checks(monkeypatch, tmp_path, start, 1, real) == [at]
+    assert sent == ["plug_check:2026-01-10"]
