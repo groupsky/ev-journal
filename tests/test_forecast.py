@@ -5,8 +5,9 @@ from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
+from conftest import TOKEN, CheckedClient
 
-from ev_journal import api, forecast
+from ev_journal import api, forecast, places
 from ev_journal.forecast import advise, backtest, day_type, message, night_zone, plan
 from ev_journal.homecharge import HomeCharge
 from ev_journal.journeys import Journey, Result, Trip
@@ -170,9 +171,13 @@ def test_official_holidays():
 
 
 def clock(monkeypatch, *now):
-    """The API's clock shows this time (UTC)."""
+    """The API's clock shows this time (UTC); a host in UTC."""
     t = datetime(*now, tzinfo=UTC)
-    monkeypatch.setattr(api, "datetime", SimpleNamespace(now=lambda tz=None: t))
+
+    def at_zone(tz=None):
+        return t.astimezone(tz) if tz else t.replace(tzinfo=None)
+
+    monkeypatch.setattr(api, "datetime", SimpleNamespace(now=at_zone))
 
 
 def test_api(client, advice, monkeypatch):
@@ -546,6 +551,27 @@ def test_advice_for_a_past_morning_is_not_served(
     clock(monkeypatch, *now)
     got = client.get("/advice" + query)
     assert got.status_code == status, got.text
+
+
+def test_the_advice_day_changes_at_noon_local_time(data_dir, monkeypatch):
+    tz = ZoneInfo("Etc/GMT-2")  # 2 h ahead of UTC
+    r = driven()
+    a = plan(r, tz, ms(at(date(2026, 2, 2), 9)), 60.0, KPP, set())
+    app = api.create_app(
+        places.store_path(data_dir),
+        TOKEN,
+        tz,
+        lambda: [],
+        lambda: [],
+        lambda: a,
+        lambda: r.advice_ctx,
+    )
+    c = CheckedClient(app)
+    c.headers["Authorization"] = f"Bearer {TOKEN}"
+    for minute, status in ((59, 200), (60, 404)):  # 11:59 and 12:00 local
+        clock(monkeypatch, 2026, 2, 2, 9 + minute // 60, minute % 60)
+        assert c.get("/advice").status_code == status
+        assert c.get("/advice?soc=30").status_code == status
 
 
 def _night(meter_kwh, battery_kwh, hours):

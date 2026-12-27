@@ -529,8 +529,7 @@ recompute, the same object as `advice` in the MQTT summary
 there is no forecast (too little history, or no SoC known). Also `404`, with
 and without parameters, when the advice is not for the next morning: `day`
 must be tomorrow after 12:00 local time, and today before it. So after 12:00
-the answer is `404` until the next recompute, and it stays `404` while the
-recomputes fail. A `404` means "not known", never "no charge needed".
+the answer is `404` until the next good recompute. A `404` means "not known", never "no charge needed".
 When the car charges now, `charging_now`, `now_level`, `now_since`,
 `reach_zone_end` and `reach_departure` tell the running charge
 ([forecast.md](forecast.md#a-charge-that-runs-now)).
