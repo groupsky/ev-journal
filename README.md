@@ -70,7 +70,7 @@ environment points to.
 | `EVJ_ROAD_ICE_YELLOW_C` | estimate: ice YELLOW at or below this air °C, with precipitation or the dew point near | `2` |
 | `EVJ_ROAD_ICE_RED_C` | estimate: ice RED at or below this air °C, with precipitation | `0` |
 | `EVJ_ROAD_DEW_GAP_C` | estimate: "dew point near" means within this many °C of the air | `1` |
-| `EVJ_ROAD_PRECIP_HOURS` | estimate: precipitation counts in this many hours before the car passes | `6` |
+| `EVJ_ROAD_PRECIP_HOURS` | estimate: precipitation counts in this many hours before the car passes, and in the whole clock hour in which it passes | `6` |
 | `EVJ_ROAD_FOG_YELLOW_M`, `EVJ_ROAD_FOG_RED_M` | estimate: fog YELLOW under this visibility, RED under that, metres | `1000`, `200` |
 
 ## Run
