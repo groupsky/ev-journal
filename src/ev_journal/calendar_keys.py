@@ -12,7 +12,9 @@ def weekday(d: date, dtype: str) -> int:
 
 
 def iso_week_parity(d: date, dtype: str) -> int:
-    return d.isocalendar().week % 2
+    """Odd or even week. Weeks count from a fixed Monday, so the rhythm goes
+    on over the new year (ISO weeks restart at 1)."""
+    return (d.toordinal() - 1) // 7 % 2  # date(1, 1, 1) is a Monday
 
 
 def month_parity(d: date, dtype: str) -> int:
