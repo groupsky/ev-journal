@@ -258,7 +258,7 @@ outside temperature and the speed do to kWh/100 km.
   journey that ended more than 2 days ago is read once and kept in the SQLite
   table `journey_temps`. When a read fails, that journey is `null` and
   is read again on the next run. After 3 failed reads a run reads no more.
-- **kWh/100 km by speed** (`/consumption/speed`), from the `bms/2101` frames
+- **kWh/100 km by speed** (`/consumption/speed`), from the `bms/2101` frames:
   `speed_kph` and the battery power `hv_a` × `hv_v` (above 0
   is out of the battery).
   - The frames above 3 km/h are cut into pieces of 10 to 25 s. The frames come
