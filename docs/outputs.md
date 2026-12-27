@@ -188,6 +188,7 @@ Topic `homy/ioniq/journeys`, retained, QoS 1. JSON:
   "advice": {"day": "2026-01-11", "day_type": "weekend", "normal_kwh": 6.6, "bad_kwh": 14.2,
              "soc_now": 40.0, "target": 60, "level": "low", "start": "…", "end": "…",
              "departure": null, "capped": false, "preheat_off": false, "night_temp_c": 2.5, "message": "Утре: …",
+             "made_at": "2026-01-10T12:30:00+02:00",
              "effects": [{"key": "month_mod2", "value": 1, "effect_kwh": 1.8}],
              "score": {"all": {"days": 91, "covered_pct": 92.3, "normal_error_kwh": 3.7}}},
   "upkeep": [{"name": "Test item", "status": "soon", "next_date": "2026-02-01",
@@ -203,7 +204,10 @@ Topic `homy/ioniq/journeys`, retained, QoS 1. JSON:
 
 `advice` is tomorrow's forecast and charging advice ([forecast.md](forecast.md)),
 or `null`. `start`, `end` and `departure` are local ISO times; `level` is
-`null` when no charge is needed. `score` holds the back-test per day type and
+`null` when no charge is needed. `made_at` (local ISO time) is when the
+advice was made. The message is retained, so when the runs fail it stays
+there with an old SoC: a reader must check `made_at`, and not show an advice
+older than 1 hour (or 3 × `EVJ_INTERVAL_SEC`) as new. `score` holds the back-test per day type and
 `all` (extra day types count as workdays there). `effects` lists the
 calendar rhythms the forecast uses and what each adds for that day, in kWh
 (0 when the day's value has no effect); `[]` when today's rule is used

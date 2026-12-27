@@ -74,6 +74,10 @@
             ],
             "title": "Level"
           },
+          "made_at": {
+            "title": "Made At",
+            "type": "string"
+          },
           "message": {
             "title": "Message",
             "type": "string"
@@ -198,7 +202,8 @@
           "capped",
           "preheat_off",
           "message",
-          "score"
+          "score",
+          "made_at"
         ],
         "title": "Advice",
         "type": "object"

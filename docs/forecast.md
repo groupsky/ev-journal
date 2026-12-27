@@ -275,6 +275,9 @@ sees a trip only after it ends, so the client gives what it knows live.
   SoC was unknown at the last recompute, even if the client sends `soc`). It
   also gives `404` when the cached advice is for a morning that is over (#113):
   from 12:00 until the next recompute, and as long as the recomputes fail.
+  Without `soc` it also gives `404` when the last good recompute is over 1 hour
+  (or 3 intervals) ago (#128): the car may have been driven since. `made_at`
+  tells when that was.
 
 ## Delivery
 

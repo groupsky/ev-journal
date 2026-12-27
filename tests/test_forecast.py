@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from conftest import TOKEN, CheckedClient
 
-from ev_journal import api, forecast, places
+from ev_journal import api, forecast, outputs, places
 from ev_journal.forecast import advise, backtest, day_type, message, night_zone, plan
 from ev_journal.homecharge import HomeCharge
 from ev_journal.journeys import Journey, Result, Trip
@@ -551,6 +551,30 @@ def test_advice_for_a_past_morning_is_not_served(
     clock(monkeypatch, *now)
     got = client.get("/advice" + query)
     assert got.status_code == status, got.text
+
+
+def test_an_advice_from_hours_ago_is_not_served_as_new(client, advice, monkeypatch):
+    """The last good run is at 12:10 with 80 %; then the runs fail (#128)."""
+    r = driven()
+    made = at(date(2026, 2, 2), 12, 10)
+    advice["value"] = plan(r, UTC, ms(made), 80.0, KPP, set())
+    advice["ctx"] = r.advice_ctx
+    assert advice["value"]["made_at"] == made.isoformat()
+    for query in ("", "?km_home=5"):  # both use the SoC of the run
+        for hhmm, status in (((13, 10), 200), ((13, 11), 404), ((20, 0), 404)):
+            clock(monkeypatch, 2026, 2, 2, *hhmm)
+            assert client.get("/advice" + query).status_code == status
+    # With the SoC from the car only the forecast is old: served, with its time.
+    got = client.get("/advice?soc=30&km_home=5").json()
+    assert got["made_at"] == made.isoformat() != got["computed_at"]
+
+
+def test_the_mqtt_summary_tells_when_the_advice_was_made():
+    r = driven()
+    made = at(date(2026, 2, 2), 12, 10)
+    r.advice = plan(r, UTC, ms(made), 80.0, KPP, set())
+    out = outputs.summary(r, ms(made), UTC)
+    assert datetime.fromisoformat(out["advice"]["made_at"]) == made
 
 
 def test_the_advice_day_changes_at_noon_local_time(data_dir, monkeypatch):

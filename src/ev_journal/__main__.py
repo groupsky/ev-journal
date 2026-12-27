@@ -746,6 +746,7 @@ def serve_api(s: Settings, state: dict) -> None:
         tyre_days=tyre_series.days,
         speed_days=speed_series.days,
         home_charges=lambda: state["home_charges"],
+        advice_max_age_s=max(3600, 3 * s.interval_sec),  # one or two failed runs are fine
     )
     config = uvicorn.Config(app, host=s.api_host, port=s.api_port, ws="none")
     logging.getLogger("uvicorn.access").addFilter(no_query)  # after Config sets up the logs
