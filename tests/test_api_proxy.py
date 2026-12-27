@@ -160,6 +160,9 @@ def test_car_token_may_call_only_its_routes(tmp_path, data_dir):
     # Everything else: 403, also before the body is checked.
     assert c.post("/places", json={}).status_code == 403
     assert c.get("/routes").status_code == 403
+    assert c.get("/plans").status_code == 403
+    assert c.post("/plans", json={}).status_code == 403
+    assert c.delete("/plans/x").status_code == 403
     assert c.get("/places/suggestions").status_code == 403
     assert c.get("/road-check").status_code == 403
     assert c.get("/questions").status_code == 403

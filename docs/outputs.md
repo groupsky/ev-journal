@@ -194,6 +194,7 @@ Topic `homy/ioniq/journeys`, retained, QoS 1. JSON:
   "preheat": {"start": "…Z", "end": "…Z", "source": "state", "wall_kwh": 2.1,
               "battery_kwh": 0.1, "outdoor_c": -3.5, "cost_eur": 0.4},
   "advice": {"day": "2026-01-11", "day_type": "weekend", "normal_kwh": 6.6, "bad_kwh": 14.2,
+             "plans": 0, "plan_kwh": 0.0,
              "soc_now": 40.0, "target": 60, "level": "low", "start": "…", "end": "…",
              "departure": null, "capped": false, "preheat_off": false, "night_temp_c": 2.5, "message": "Утре: …",
              "made_at": "2026-01-10T12:30:00+02:00",
@@ -219,7 +220,9 @@ older than 1 hour (or 3 × `EVJ_INTERVAL_SEC`) as new. `score` holds the back-te
 `all` (extra day types count as workdays there). `effects` lists the
 calendar rhythms the forecast uses and what each adds for that day, in kWh
 (0 when the day's value has no effect); `[]` when today's rule is used
-([forecast.md](forecast.md#rhythms-effects)).
+([forecast.md](forecast.md#rhythms-effects)). `plans` is the number of planned
+trips in the forecast and `plan_kwh` what they add
+([forecast.md](forecast.md#planned-trips)).
 
 `home_charge` is the SoC estimate of a home charge since the car last came
 home ([home-charge.md](home-charge.md)), or `null`. `running` is `false`

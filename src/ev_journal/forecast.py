@@ -6,7 +6,7 @@ Rules and the numbers behind them: docs/forecast.md.
 import bisect
 import math
 import statistics
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -184,6 +184,8 @@ class Forecast:
     start: int = 0  # the day's first ms, local time
     choice: tuple[str, ...] = ()  # the calendar keys of the pool
     effect_kwh: float = 0.0  # added by the effects model (#25)
+    plans: int = 0  # planned trips in it (#19)
+    plan_kwh: float = 0.0  # what they add to both days
 
 
 def chain(choice: tuple[str, ...], dtype: str) -> list[tuple[str, ...]]:
@@ -412,6 +414,7 @@ class Advice:
     end: datetime | None = None
     capped: bool = False  # the night zone cannot reach the wanted target
     # capped with no level: no time is left in the night zone (#41)
+    over_full: bool = False  # the bad day needs more than a full battery (#19)
     # A charge that already runs (#61): its level, start and the BMS % it
     # reaches if it is not stopped, at the zone end and at departure.
     charging_now: bool = False
@@ -443,6 +446,7 @@ def advise(
     running: (meter kW now, start of the running block) when the meter
     shows a charge now (#61)."""
     a = _advise(soc_now, bad_kwh, kwh_per_pct, zone, departure, reserve_pct, now, step_min, levels)
+    a.over_full = bad_kwh > 100 * kwh_per_pct
     if running is not None:
         _running(a, soc_now, kwh_per_pct, zone, departure, now, levels, *running)
     return a
@@ -522,6 +526,9 @@ def message(
         s = f"При пристигане около {now:.0f} % на екрана. " + s
     else:
         s += f" Сега {now:.0f} % на екрана."
+    if f.plans:
+        trips = "планирано пътуване" if f.plans == 1 else f"{f.plans} планирани пътувания"
+        s += f" Включени са {f.plan_kwh:.0f} kWh за {trips}."
     if a.charging_now:
         s += _running_text(a, disp)
     elif a.level is None and a.capped:
@@ -535,6 +542,8 @@ def message(
         )
         if a.capped:
             s += " Повече не се достига в нощната зона."
+    if a.over_full:
+        s += " Лош ден иска повече от пълна батерия: ще трябва зареждане по пътя."
     if preheat_off:
         s += " Утре е почивен ден: изключи затоплянето."
     return s
@@ -586,6 +595,7 @@ def plan(
     running: tuple[float, datetime] | None = None,
     night_temp=None,
     ref_c: float = REF_C,
+    planned: dict[date, list[float]] | None = None,
 ) -> dict | None:
     """Fill r.forecasts (the scored last days) and return the advice for the
     next morning: tomorrow in the evening, today after midnight.
@@ -595,7 +605,10 @@ def plan(
     the back-test's forecast for that day.
 
     night_temp(zone) gives the forecast mean outside °C of the night zone,
-    or None; the level kW are scaled to it from ref_c (#36)."""
+    or None; the level kW are scaled to it from ref_c (#36).
+
+    planned: per day the km of each planned trip (#19). Only those of the
+    morning's day count; their kWh come on top of the normal and the bad day."""
     local = datetime.fromtimestamp(now / 1000, tz)
     today = local.date()
     past = daily_need(r, tz, today - timedelta(days=1))
@@ -625,6 +638,16 @@ def plan(
         f = shifted(f, sum(effects))
     else:
         effects = []
+    per_km = kwh_per_km(r, now)
+    if kms := (planned or {}).get(day):
+        kwh = sum(kms) * per_km
+        f = replace(
+            f,
+            normal_kwh=f.normal_kwh + kwh,
+            bad_kwh=f.bad_kwh + kwh,
+            plans=len(kms),
+            plan_kwh=kwh,
+        )
     # The departure of the day type; else the default. None: the zone end.
     hhmm = (departures or {}).get(f.day_type, departure)
     dep = datetime.combine(day, time.fromisoformat(hhmm), tz) if hhmm else None
@@ -640,6 +663,8 @@ def plan(
         "day_type": f.day_type,
         "normal_kwh": round(f.normal_kwh, 1),
         "bad_kwh": round(f.bad_kwh, 1),
+        "plans": f.plans,
+        "plan_kwh": round(f.plan_kwh, 1),
         "soc_now": round(soc_now, 1),
         "target": a.target,
         "level": a.level,
@@ -668,7 +693,7 @@ def plan(
         "step_min": step_min,
         "levels": levels,
         "disp": disp,
-        "kwh_per_km": kwh_per_km(r, now),
+        "kwh_per_km": per_km,
     }
     return out
 

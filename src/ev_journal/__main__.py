@@ -42,6 +42,7 @@ from ev_journal import (
     outputs,
     ovms,
     places,
+    plans,
     plugcheck,
     price,
     proxy,
@@ -227,6 +228,11 @@ def advice(s: Settings, db: Influx, r: Result, pl: list = ()) -> None:
     running = None
     if hc and hc["kw_now"] is not None:  # the meter shows a charge now (#61)
         running = (hc["kw_now"], datetime.fromtimestamp(hc["block_start"] / 1000, tz))
+    store = places.open_store(s.data_dir)
+    try:
+        planned = plans.km_by_day(store, datetime.fromtimestamp(now / 1000, tz).date())
+    finally:
+        store.close()
     r.advice = forecast.plan(
         r,
         tz,
@@ -245,6 +251,7 @@ def advice(s: Settings, db: Influx, r: Result, pl: list = ()) -> None:
         running,
         night_temp(pl),
         r.level_ref_c if r.level_ref_c is not None else forecast.REF_C,
+        planned,
     )
 
 

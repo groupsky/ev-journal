@@ -66,12 +66,14 @@ def open_store(data_dir: Path) -> sqlite3.Connection:
         daycache,
         health,
         ovms,
+        plans,
         tyres,
         upkeep,
     )  # their tables live in the same file
 
     charges.init(db)
     ovms.init(db)
+    plans.init(db)
     consumption.init(db)
     daycache.init(db)
     health.init(db)
