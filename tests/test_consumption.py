@@ -221,6 +221,18 @@ def test_gaps_and_wrong_frames():
     assert row["kwh_per_100km"] == 20.0
 
 
+def test_the_regular_holes_in_the_log_count():
+    """While the logger reads the other groups there is no bms/2101 frame for
+    12-15 s, again and again; over half of the km are in such holes (#103)."""
+    fr = [r for r in frames(T0, 30, 90.0, 18.0) if (r["time"] - T0) % 21_000 <= 6_000]
+    assert max(b["time"] - a["time"] for a, b in zip(fr, fr[1:], strict=False)) == 15_000
+    (row,) = speed_table(summarize(fr, UTC))
+    assert row["km"] == pytest.approx(45, abs=0.5) and row["kwh_per_100km"] == 20.0
+    # A longer hole does not count.
+    late = [{**r, "time": r["time"] + (r["time"] - T0) // 21_000 * 1_000} for r in fr]
+    assert sum(km for _t, km, _kwh, _v in pieces(late)) < 5
+
+
 class FakeDb:
     def __init__(self):
         self.asked = 0

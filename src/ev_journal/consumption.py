@@ -15,8 +15,8 @@ DAY_MS = 86_400_000
 KEEP_AFTER_MS = 2 * DAY_MS  # a journey this old gets no late readings
 OUTSIDE_C = (-39.0, 60.0)  # -40 is what a wrong frame reads
 
-VERSION = 1  # of the speed days: raise it when a rule changes
-MAX_GAP_MS = 5_000  # frames further apart are not one piece
+VERSION = 2  # of the speed days: raise it when a rule changes
+MAX_GAP_MS = 15_000  # frames further apart are not one piece; the log has regular 12-15 s holes
 PIECE_MS = 10_000
 STEADY_KPH = 5.0  # in a piece the speed moves at most this much
 DRIFT_KPH = 2.0  # and ends this close to where it began (one step is 1.6)
@@ -79,7 +79,7 @@ def fill_temps(
 
 
 def pieces(frames: list[dict]) -> list[tuple[int, float, float, float]]:
-    """(start, km, kWh, mean km/h) of each steady piece of about 10 s.
+    """(start, km, kWh, mean km/h) of each steady piece of 10 to 25 s.
 
     frames: "time", "speed_kph", "hv_a" (above 0: out of the battery), "hv_v"."""
     rows = []
