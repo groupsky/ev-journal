@@ -85,7 +85,7 @@ def influx_lines(r: Result) -> list[str]:
                     "heat_eur_est": j.heat_eur_est,
                     "heat_quality": j.heat_quality,
                     "start_place": _pid(j.start_place),
-                    "end_place": _pid(j.end_place),
+                    "end_place": _pid(j.end_place) or "",  # always written: clears an old one
                 },
                 j.start,
             )

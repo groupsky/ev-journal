@@ -75,7 +75,8 @@ for the next good run.
 | `cost_eur`, `price_estimated` | the price ([price.md](price.md)) |
 | `label_by_hand` | `true` when the label was set through the API |
 | `not_me` | `true` when marked "not me" through the API |
-| `start_place`, `end_place` | place ids, when known |
+| `start_place` | place id, when known |
+| `end_place` | place id; empty text when not known |
 | `preheat_kwh`, `preheat_eur` | wall kWh and € of the preheats on the plug before it ([design.md](design.md#heating)) |
 | `heat_min`, `heat_kwh_est`, `heat_eur_est` | the cabin heater while driving: minutes on, and an **estimate** of its battery kWh and € ([design.md](design.md#heating)) |
 | `heat_quality` | `ok`; `rough`: the heater power is from another temperature band; `none`: no estimate, do not use a `heat_kwh_est` or `heat_eur_est` that is still there from an older run |
@@ -105,7 +106,8 @@ journey in it has none.
 | `heat_kwh_est`, `heat_eur_est` | the sum of the journeys that have the **estimate**; empty when none has. The € are those of the journeys with a price |
 
 A field that is empty this run (`null`) is not written, so an old value stays.
-`drift_flag` is always written, so an old flag is cleared.
+`drift_flag` and the `end_place` of `ev_journeys` are always written, so an old
+one is cleared.
 
 ### `ev_forecast` — one row per day, at its first ms (local time)
 
@@ -140,17 +142,19 @@ API gives their track.
 After writing, a run deletes the rows that exist but were not produced this
 time. Example: two journeys merge, so the second one's row in `ev_journeys`,
 its `ev_trips` row if the trip changed, and its `ev_track` series must go.
+When a journey gets shorter, its track points after the new end go too.
 
 - `ev_preheat` is checked the same way.
 - The read user lists what exists: `SELECT` of one field per measurement,
-  and `SHOW TAG VALUES FROM ev_track WITH KEY = "journey"`.
-- The write user runs `DELETE FROM <m> WHERE time = <t>ms` and
-  `DROP SERIES FROM ev_track WHERE journey = '<id>'`.
+  and `SELECT last(lat) FROM ev_track GROUP BY journey`.
+- The write user runs `DELETE FROM <m> WHERE time = <t>ms`,
+  `DROP SERIES FROM ev_track WHERE journey = '<id>'` and
+  `DELETE FROM ev_track WHERE journey = '<id>' AND time > <end>ms`.
 - Usually nothing is stale, so a run costs a few reads and no deletes.
 - A run that produced no trips deletes nothing, so an empty read never
   wipes the history.
-- Not covered: a track point that disappears inside a journey that still
-  exists. Its series is kept, so the point stays.
+- Not covered: a track point that disappears before the end of a journey that
+  still exists. It stays.
 
 **Rights.** In InfluxDB 1.x, `DELETE` and `DROP SERIES` need only `WRITE` on
 the database, not admin. Checked on 2026-11-01: on the home server

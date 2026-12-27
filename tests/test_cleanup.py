@@ -5,11 +5,11 @@ import re
 from zoneinfo import ZoneInfo
 
 import pytest
-from week import PLACES, week
+from week import MIN, PLACES, week
 
 from ev_journal import cleanup, outputs
 from ev_journal.influx import Influx
-from ev_journal.journeys import build
+from ev_journal.journeys import Trip, build
 
 UTC = ZoneInfo("UTC")
 
@@ -32,9 +32,11 @@ class FakeInflux:
     def query(self, q):
         if m := re.match(r'SELECT "\w+" FROM "(\w+)"', q):
             return [{"time": t} for (_tags, t) in self.rows.get(m[1], {})]
-        if q.startswith("SHOW TAG VALUES"):
-            tags = {tags for (tags, _t) in self.rows.get("ev_track", {})}
-            return [{"key": "journey", "value": t.split("=")[1]} for t in tags]
+        if q == 'SELECT last("lat") FROM "ev_track" GROUP BY "journey"':
+            last = {}
+            for tags, t in self.rows.get("ev_track", {}):
+                last[tags] = max(t, last.get(tags, t))
+            return [{"journey": k.split("=")[1], "time": t, "last": 0.0} for k, t in last.items()]
         raise AssertionError(q)
 
     def execute(self, stmts):
@@ -46,6 +48,12 @@ class FakeInflux:
             elif m := re.match(r"DROP SERIES FROM \"ev_track\" WHERE \"journey\" = '(\d+)'", s):
                 rows = self.rows["ev_track"]
                 for k in [k for k in rows if k[0] == f"journey={m[1]}"]:
+                    del rows[k]
+            elif m := re.fullmatch(
+                r"DELETE FROM \"ev_track\" WHERE \"journey\" = '(\d+)' AND time > (\d+)ms", s
+            ):
+                rows = self.rows["ev_track"]
+                for k in [k for k in rows if k[0] == f"journey={m[1]}" and k[1] > int(m[2])]:
                     del rows[k]
             else:
                 raise AssertionError(s)
@@ -84,6 +92,55 @@ def test_merged_journey_leaves_no_row():
         f"journey={j.id}" for j in second.journeys
     }
     assert {t for (_tags, t) in db.rows["ev_trips"]} == {t.start for t in second.trips}
+
+
+def test_shorter_journey_keeps_no_point_after_its_end():
+    split, merged, new_id = two_results()
+    db = FakeInflux()
+    _run(db, merged)
+    before = set(db.rows["ev_track"])
+    db.write(outputs.influx_lines(split))
+    written = set(db.rows["ev_track"])
+    j = next(j for j in split.journeys if j.end < new_id <= merged_end(merged, j.id))
+    assert cleanup.stale_statements(db, split) == [
+        f'DELETE FROM "ev_track" WHERE "journey" = \'{j.id}\' AND time > {j.end}ms'
+    ]
+    assert cleanup.cleanup(db, db, split) == 1
+    gone = written - set(db.rows["ev_track"])
+    assert gone == {(tags, t) for (tags, t) in before if tags == f"journey={j.id}" and t > j.end}
+    assert gone
+    assert cleanup.cleanup(db, db, split) == 0
+
+
+def test_overlapping_trips_lose_no_point():
+    w = week()
+    a = w.trips[0]
+    w.trips.append(Trip(start=a.start + 5 * MIN, end=a.end - 10 * MIN, kwh=1.0))
+    r = build(w.trips, w.charges, w.fixes, PLACES, UTC)
+    j = r.journeys[0]
+    assert j.end < a.end  # the trip that starts last ends first
+    db = FakeInflux()
+    assert _run(db, r) == 0
+
+
+def merged_end(r, jid):
+    return next((j.end for j in r.journeys if j.id == jid), 0)
+
+
+def test_unknown_end_place_clears_the_old_one():
+    split, merged, new_id = two_results()
+    j = next(j for j in split.journeys if j.end < new_id <= merged_end(merged, j.id))
+    assert j.end_place is None  # it now ends between two places
+
+    def row(r):
+        return next(
+            ln
+            for ln in outputs.influx_lines(r)
+            if ln.startswith("ev_journeys ") and ln.endswith(f" {j.id}")
+        )
+
+    assert 'end_place="p-lake"' in row(merged)
+    assert 'end_place=""' in row(split)
 
 
 def test_rerun_deletes_nothing():
@@ -128,3 +185,20 @@ def test_against_real_influxdb():
     }
     assert str(stale_id) not in tracks
     assert cleanup.cleanup(reader, writer, second) == 0
+
+    # Back to the split: the first Tue journey gets shorter.
+    def points():
+        rows = reader.query('SELECT "lat" FROM "ev_track" GROUP BY "journey"')
+        return {(int(r["journey"]), int(r["time"])) for r in rows}
+
+    writer.write(outputs.influx_lines(first))
+    written = points()
+    ends = {j.id: j.end for j in first.journeys}
+    old = {(jid, t) for jid, t in written if t > ends[jid]}
+    assert len({jid for jid, _t in old}) == 1
+    assert cleanup.cleanup(reader, writer, first) == 1
+    assert points() == written - old
+    short = old.pop()[0]
+    rows = reader.query(f'SELECT "end_place" FROM "ev_journeys" WHERE time = {short}ms')
+    assert [r["end_place"] for r in rows] == [""]
+    assert cleanup.cleanup(reader, writer, first) == 0
