@@ -70,6 +70,18 @@ def test_a_late_check_after_midnight_is_for_the_same_morning(db):
     assert keep(db, made(11, 0, 15), check=True).keys() == {DAY}
 
 
+def test_a_late_check_does_not_replace_a_row(db):
+    keep(db, made(10, 22, 15))
+    late = made(10, 23, 45, level=None)  # the car charges since 23:00
+    assert keep(db, late, check=True)[DAY]["said"] == "charge"
+
+
+def test_a_check_time_after_midnight(db):
+    keep(db, made(11, 0, 20, target=70), at="00:30")
+    assert keep(db, made(11, 0, 45), at="00:30")[DAY]["target"] == 70
+    assert keep(db, made(11, 0, 30), at="00:30", check=True)[DAY]["target"] == 60
+
+
 def test_without_a_plug_check_the_evening_ends_at_midnight(db):
     keep(db, made(10, 23, 59, target=70), at=None)
     assert keep(db, made(11, 0, 1), at=None)[DAY]["target"] == 70

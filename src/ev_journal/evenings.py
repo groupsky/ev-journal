@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from ev_journal.forecast import advice_day
 
+ON_TIME_MS = 10 * 60_000  # a plug check later than this may see a charge that has started
 COLUMNS = (
     "made_ts",
     "said",
@@ -55,7 +56,8 @@ def keep(
     check: bool = False,
 ) -> None:
     """Keep the advice for its morning. A later one of the same evening replaces
-    it; after closes_at only the plug check itself (check) still may, once."""
+    it; after closes_at only the plug check itself (check) still may, once. A
+    late check, after a restart, only fills a missing row."""
     made = datetime.fromisoformat(advice["made_at"]) if advice else None
     made_ts = int(made.timestamp() * 1000) if made else now
     day = advice_day(datetime.fromtimestamp(made_ts / 1000, tz))
@@ -68,7 +70,7 @@ def keep(
     db.execute(
         f"INSERT INTO evening_advice (day, {cols}) VALUES (?{', ?' * len(COLUMNS)})"
         f" ON CONFLICT (day) DO UPDATE SET {new} WHERE evening_advice.made_ts < ?",
-        (day.isoformat(), *(row.get(c) for c in COLUMNS), end),
+        (day.isoformat(), *(row.get(c) for c in COLUMNS), end if made_ts < end + ON_TIME_MS else 0),
     )
     db.commit()
 

@@ -354,7 +354,8 @@ next to the real use of that day ([#9](https://github.com/groupsky/ev-journal/is
   for the last time. When the check fails, the last run before it stays.
 - **After the check time nothing changes the row**: a charge that starts then
   raises the SoC, and the advice would turn into "no charge needed". A second
-  check after a restart does not change it either.
+  check after a restart does not change it either, and a check more than 10
+  minutes late writes the row only when there is none.
 - With `EVJ_PLUG_CHECK_AT=none`, it is the last run before midnight.
 - An evening with no good run has no row. It is not made up later.
 - Advice on request (from the car) is not kept.
