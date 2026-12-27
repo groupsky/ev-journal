@@ -45,9 +45,24 @@ def test_car_not_at_home_or_place_unknown_sends_nothing():
     assert check(at_home=False)[0] is None
 
 
-@pytest.mark.parametrize("advice", [None, {**ADVICE, "level": None}])
-def test_no_charge_needed_sends_nothing(advice):
-    assert check(advice=advice)[0] is None
+def test_no_charge_needed_sends_nothing():
+    assert check(advice={**ADVICE, "level": None}) == (None, "no charge needed")
+
+
+@pytest.mark.parametrize(
+    ("state", "head"), [("out", plugcheck.TEXT_OUT), ("unknown", plugcheck.TEXT_UNKNOWN)]
+)
+def test_no_advice_is_not_no_charge_needed(state, head):
+    """advice is None when no SoC is known (no car frame for 7 days) (#116)."""
+    text, why = plugcheck.decide(None, True, state)
+    assert text == f"{head} {plugcheck.TEXT_NO_ADVICE}"
+    assert why.startswith("no advice") and state in why
+
+
+@pytest.mark.parametrize(("at_home", "state"), [(True, "plugged"), (False, "unknown")])
+def test_no_advice_sends_nothing_when_plugged_in_or_away(at_home, state):
+    text, why = plugcheck.decide(None, at_home, state)
+    assert text is None and why.startswith("no advice")
 
 
 def test_one_notice_per_evening_also_after_a_restart(tmp_path):
@@ -73,6 +88,43 @@ def test_a_failed_publish_is_not_stored(tmp_path):
     with pytest.raises(RuntimeError):
         plugcheck.send(db, n, fail, 1)
     assert plugcheck.send(db, n, lambda _n: None, 2)
+
+
+def test_a_failed_notice_without_an_advice_is_tried_the_next_evening(tmp_path):
+    def fail(_n):
+        raise RuntimeError("broker down")
+
+    db, sent = places.open_store(tmp_path), []
+    key = plugcheck.no_advice_key(ARRIVED)
+    first, second, third = (plugcheck.notice(f"2026-01-{d}", "…", "x") for d in (10, 11, 12))
+    with pytest.raises(RuntimeError):
+        plugcheck.send(db, first, fail, 1, key)
+    assert not plugcheck.was_sent(db, first["id"], key)
+    assert plugcheck.send(db, second, sent.append, 2, key)
+    assert not plugcheck.send(db, third, sent.append, 3, key)
+    assert sent == [second]
+
+
+def test_dry_run_knows_the_notice_without_an_advice_went_out(monkeypatch, tmp_path, capsys):
+    from types import SimpleNamespace
+
+    from ev_journal import __main__ as cli
+    from ev_journal.journeys import Month, Result, Trip
+
+    r = Result(trips=[Trip(start=ARRIVED, end=ARRIVED + 1)], journeys=[], outings=[], months=[])
+    monkeypatch.setattr(cli, "compute", lambda s: r)
+    monkeypatch.setattr(cli, "print_heating", lambda s, r: None)
+    monkeypatch.setattr(cli, "plug_decision", lambda s, r, now: ("text", "no advice"))
+    monkeypatch.setattr(cli, "away", lambda *a: "-")
+    r.months = [Month(start=0, key="1970-01")]
+    s = SimpleNamespace(data_dir=tmp_path, plug_check_at="22:30")
+    cli.dry_run(s)
+    assert "no advice; notice: yes" in capsys.readouterr().out
+    db = places.open_store(tmp_path)
+    plugcheck.send(db, plugcheck.notice("x", "…", "x"), lambda _n: None, 1, cli.plug_once(r))
+    db.close()
+    cli.dry_run(s)
+    assert "no advice; notice: no" in capsys.readouterr().out
 
 
 def ms(*a):
@@ -113,7 +165,9 @@ class FakeInflux:
         return []
 
 
-def run_check(monkeypatch, tmp_path, kind="home", **fake):
+def run_check(monkeypatch, tmp_path, kind="home", evenings=None, **fake):
+    """The notices of the plug checks. evenings: (day, advice, last trip end) of
+    each check; None: the same evening twice."""
     from types import SimpleNamespace
 
     from ev_journal import __main__ as cli
@@ -123,7 +177,6 @@ def run_check(monkeypatch, tmp_path, kind="home", **fake):
     home = places.Place("1", "Test Home", kind, 0.1, 0.1, 100)
     trip = Trip(start=ARRIVED - 600_000, end=ARRIVED, end_place=home)
     r = Result(trips=[trip], journeys=[], outings=[], months=[])
-    r.advice = ADVICE
     sent = []
     monkeypatch.setattr(cli, "compute", lambda s: r)
     monkeypatch.setattr(cli, "Influx", lambda *a: FakeInflux(**fake))
@@ -139,10 +192,34 @@ def run_check(monkeypatch, tmp_path, kind="home", **fake):
         tz="Europe/Sofia",
         data_dir=tmp_path,
     )
-    at = ms(2026, 1, 10, 22, 30)
-    cli.plug_check(s, at)
-    cli.plug_check(s, at)  # the same evening again: nothing new
+    for day, r.advice, trip.end in evenings or [(10, ADVICE, ARRIVED)] * 2:
+        trip.start = trip.end - 600_000
+        cli.plug_check(s, ms(2026, 1, day, 22, 30))
     return sent
+
+
+def test_without_an_advice_one_notice_after_each_last_trip(monkeypatch, tmp_path, capsys):
+    later = ARRIVED + 86_400_000
+    evenings = [
+        (10, ADVICE, ARRIVED),
+        (17, None, ARRIVED),  # the first evening without an advice
+        (17, None, ARRIVED),  # a restart
+        (18, None, ARRIVED),
+        (19, ADVICE, ARRIVED),  # an advice is sent each evening, as before
+        (20, None, ARRIVED),
+        (21, None, later),  # after a new trip
+        (22, None, later),
+    ]
+    sent = run_check(monkeypatch, tmp_path, evenings=evenings)
+    assert [m["id"][-2:] for _t, _r, m in sent] == ["10", "17", "19", "21"]
+    assert [plugcheck.TEXT_NO_ADVICE in m["text"] for _t, _r, m in sent] == [False, True] * 2
+    assert "plug check: no advice" in capsys.readouterr().out
+
+
+def test_no_second_notice_in_one_evening_when_the_advice_is_gone(monkeypatch, tmp_path):
+    evenings = [(10, ADVICE, ARRIVED), (10, None, ARRIVED), (11, None, ARRIVED)]
+    sent = run_check(monkeypatch, tmp_path, evenings=evenings)
+    assert [m["id"][-2:] for _t, _r, m in sent] == ["10", "11"]
 
 
 def test_check_publishes_one_notice_not_retained(monkeypatch, tmp_path):

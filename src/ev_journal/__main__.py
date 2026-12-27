@@ -538,6 +538,11 @@ def plug_decision(s: Settings, r: Result, now: int) -> tuple[str | None, str]:
     return plugcheck.decide(r.advice, at_home, state)
 
 
+def plug_once(r: Result) -> str | None:
+    """Without an advice: the key that allows one notice after the last trip (#116)."""
+    return None if r.advice or not r.trips else plugcheck.no_advice_key(r.trips[-1].start)
+
+
 def plug_check(s: Settings, at: int) -> None:
     """Read fresh data, decide, and publish the notice once per evening (#43).
     at: the planned check time; it gives the notice id and time."""
@@ -553,9 +558,15 @@ def plug_check(s: Settings, at: int) -> None:
     n = plugcheck.notice(local.date().isoformat(), local.isoformat(timespec="seconds"), text)
     store = places.open_store(s.data_dir)
     try:
-        plugcheck.send(
-            store, n, lambda m: mqtt.publish(s.mqtt_url, m, mqtt.NOTICE_TOPIC, retain=False), now
+        sent = plugcheck.send(
+            store,
+            n,
+            lambda m: mqtt.publish(s.mqtt_url, m, mqtt.NOTICE_TOPIC, retain=False),
+            now,
+            plug_once(r),
         )
+        if not sent:
+            print("ev-journal: plug check: the notice went out before, not sent again")
     finally:
         store.close()
 
@@ -945,7 +956,13 @@ def dry_run(s: Settings) -> None:
         )
     if s.plug_check_at:
         text, why = plug_decision(s, r, int(time.time() * 1000))
-        print(f"plug check at {s.plug_check_at}: {why}; notice: {'yes' if text else 'no'}")
+        store = places.open_store(s.data_dir)
+        try:
+            again = plugcheck.was_sent(store, plug_once(r))
+        finally:
+            store.close()
+        yes = "yes" if text and not again else "no"
+        print(f"plug check at {s.plug_check_at}: {why}; notice: {yes}")
     else:
         print("plug check: off")
     labels = {}
