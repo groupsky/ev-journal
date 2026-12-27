@@ -90,6 +90,43 @@ def test_a_failed_publish_is_not_stored(tmp_path):
     assert plugcheck.send(db, n, lambda _n: None, 2)
 
 
+def test_a_failed_notice_without_an_advice_is_tried_the_next_evening(tmp_path):
+    def fail(_n):
+        raise RuntimeError("broker down")
+
+    db, sent = places.open_store(tmp_path), []
+    key = plugcheck.no_advice_key(ARRIVED)
+    first, second, third = (plugcheck.notice(f"2026-01-{d}", "…", "x") for d in (10, 11, 12))
+    with pytest.raises(RuntimeError):
+        plugcheck.send(db, first, fail, 1, key)
+    assert not plugcheck.was_sent(db, first["id"], key)
+    assert plugcheck.send(db, second, sent.append, 2, key)
+    assert not plugcheck.send(db, third, sent.append, 3, key)
+    assert sent == [second]
+
+
+def test_dry_run_knows_the_notice_without_an_advice_went_out(monkeypatch, tmp_path, capsys):
+    from types import SimpleNamespace
+
+    from ev_journal import __main__ as cli
+    from ev_journal.journeys import Month, Result, Trip
+
+    r = Result(trips=[Trip(start=ARRIVED, end=ARRIVED + 1)], journeys=[], outings=[], months=[])
+    monkeypatch.setattr(cli, "compute", lambda s: r)
+    monkeypatch.setattr(cli, "print_heating", lambda s, r: None)
+    monkeypatch.setattr(cli, "plug_decision", lambda s, r, now: ("text", "no advice"))
+    monkeypatch.setattr(cli, "away", lambda *a: "-")
+    r.months = [Month(start=0, key="1970-01")]
+    s = SimpleNamespace(data_dir=tmp_path, plug_check_at="22:30")
+    cli.dry_run(s)
+    assert "no advice; notice: yes" in capsys.readouterr().out
+    db = places.open_store(tmp_path)
+    plugcheck.send(db, plugcheck.notice("x", "…", "x"), lambda _n: None, 1, cli.plug_once(r))
+    db.close()
+    cli.dry_run(s)
+    assert "no advice; notice: no" in capsys.readouterr().out
+
+
 def ms(*a):
     return int(datetime(*a, tzinfo=TZ).timestamp() * 1000)
 

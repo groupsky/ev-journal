@@ -66,6 +66,11 @@ def no_advice_key(trip_start: int) -> str:
     return f"{KIND}:no_advice:{trip_start}"
 
 
+def was_sent(db: sqlite3.Connection, *keys: str | None) -> bool:
+    """One of these ids or keys is in the store."""
+    return any(db.execute("SELECT 1 FROM notices WHERE id = ?", (k,)).fetchone() for k in keys)
+
+
 def send(
     db: sqlite3.Connection,
     n: dict,
@@ -76,7 +81,7 @@ def send(
     """Publish a notice once: an id in the store is never sent again. once: a
     second key that must not be in the store, and is kept there too."""
     keys = [n["id"]] + ([once] if once else [])
-    if any(db.execute("SELECT 1 FROM notices WHERE id = ?", (k,)).fetchone() for k in keys):
+    if was_sent(db, *keys):
         return False
     publish(n)
     db.executemany("INSERT INTO notices (id, time) VALUES (?, ?)", [(k, now) for k in keys])

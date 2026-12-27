@@ -334,7 +334,7 @@ a missed charge costs more than one extra message.
 **Without an advice** it is not known if a charge is needed, so this is never
 taken as "no charge needed" (#116). The usual cause is a SoC that is not known:
 the car has sent nothing for 7 days. Others are fewer than 3 days to learn from,
-or a wrong `EVJ_HOLIDAYS`. The points 2 and 3 count as always, and the text ends
+or a wrong `EVJ_HOLIDAYS` or `EVJ_DAYS_OFF`. The points 2 and 3 count as always, and the text ends
 with "Не знам дали е нужно зареждане: нивото на батерията не е известно." To not
 send it each evening of a long holiday, it goes out once: on the first such
 evening after the last trip. The store keeps the start of that trip for this.
