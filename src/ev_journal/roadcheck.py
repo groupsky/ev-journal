@@ -27,6 +27,7 @@ STEP_M = 1000.0  # one point per km along the way
 MINDIST = "100m"  # always sent: Xweather skips points closer than 1 km by default
 DETAIL_COST = 5  # roadweather/conditions costs 5 accesses per point
 SHARE_S = 30 * 60  # a shared timeline counts for a point this near one of its periods
+HOUR_S = 3600  # the longest forecast step: a value further away says nothing (#112)
 METEO_BATCH = 50  # points per Open-Meteo call
 
 
@@ -184,6 +185,15 @@ def _nearest(periods: list, at_s: float, within_s: float = float("inf")) -> dict
     return p if p and abs(p.get("timestamp", 0) - at_s) <= within_s else None
 
 
+def _level(period: dict | None) -> int | None:
+    """The level index of a road data period; None when it gives no valid one."""
+    try:
+        lv = int((period or {}).get("summaryIndex"))
+    except (TypeError, ValueError):
+        return None
+    return lv if 0 <= lv < len(LEVELS) else None
+
+
 def _road_body(pts: list, times: list[float], now_ms: int) -> list[dict]:
     return [
         {"p": f"{lat:.6f},{lon:.6f}", "id": str(i), "from": f"+{_from(t, now_ms)}minutes"}
@@ -267,7 +277,8 @@ def _ask(
         for k, i in enumerate(ask):
             feature = answers.get(str(k), {})
             fid, periods = _forecast(feature)
-            got[i] = (fid, _nearest(periods, times[i] / 1000))
+            at_s = max(times[i], now_ms) / 1000  # no forecast for the past
+            got[i] = (fid, _nearest(periods, at_s, HOUR_S))
             if fid is not None:
                 start_s = now_ms / 1000 + _from(times[i], now_ms) * 60
                 ids.keep(path, fid, start_s, periods, now_ms)
@@ -285,12 +296,14 @@ def _ask(
     return got, left, None
 
 
-def estimate(hourly: dict, at_s: float, rules: Rules) -> tuple[str, list[str]]:
-    """Level and what (ice, fog) from Open-Meteo hourly data at at_s."""
+def estimate(hourly: dict, at_s: float, rules: Rules) -> tuple[str | None, list[str]]:
+    """Level and what (ice, fog) from Open-Meteo hourly data at at_s. The
+    level is None when the data does not reach at_s, or when a missing value
+    could hide ice (#112)."""
     times = hourly.get("time") or []
     i = max((k for k, t in enumerate(times) if t <= at_s), default=None)
-    if i is None:
-        return "GREEN", []
+    if i is None or at_s - times[i] >= HOUR_S:
+        return None, []
 
     def val(name, k=i):
         vals = hourly.get(name) or []
@@ -314,6 +327,10 @@ def estimate(hourly: dict, at_s: float, rules: Rules) -> tuple[str, list[str]]:
     if vis is not None and vis < rules.fog_yellow_m:
         level = max(level, 2 if vis < rules.fog_red_m else 1)
         what.append("fog")
+    if level == 0 and (
+        air is None or (air <= rules.ice_yellow_c and (dew is None or None in rain))
+    ):
+        return None, []
     return LEVELS[level], what
 
 
@@ -402,7 +419,7 @@ def assess(
     skipped = [f"summary: {stopped}"] if stopped else []
     levels: list[int | None] = [None] * n
     for i, (_fid, p) in road.items():
-        levels[i] = None if p is None else int(p.get("summaryIndex", 0))
+        levels[i] = _level(p)
     what = out["what"]
     bad = {i: road[i][0] for i in range(n) if levels[i]}
     detail, out["quota_left"], stopped = _ask(
@@ -429,7 +446,12 @@ def assess(
         else:
             for i, hourly in zip(none, answers, strict=True):
                 lv, what[i] = estimate(hourly.get("hourly") or {}, times[i] / 1000, rules)
-                levels[i] = LEVELS.index(lv)
+                if lv is None:
+                    source[i] = "none"
+                else:
+                    levels[i] = LEVELS.index(lv)
+            if any(levels[i] is None for i in none):
+                skipped.append("estimate")
     out["levels"], out["source"] = levels, source
     out["skipped"] = "; ".join(skipped) or None
     return out
@@ -478,7 +500,9 @@ def check(
                 }
             )
     known = [lv for lv in levels if lv is not None]
-    out["level"] = LEVELS[max(known)] if known else None  # nothing known: not GREEN
+    # GREEN only when every point is known (#112); a warning always stays.
+    if known and (max(known) > 0 or len(known) == len(levels)):
+        out["level"] = LEVELS[max(known)]
     return out
 
 

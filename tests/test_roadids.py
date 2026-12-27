@@ -26,7 +26,12 @@ class Xweather:
     def __call__(self, url, body=None):
         if url.startswith(rc.OPEN_METEO):
             n = url.split("latitude=")[1].split("&")[0].count("%2C") + 1
-            return {}, [{"hourly": {}}] * n
+            t0 = self.now // 1000 // 3600 * 3600
+            hours = range(-24, 48)  # mild and dry
+            hourly = {"time": [t0 + h * 3600 for h in hours]}
+            values = {"temperature_2m": 8.0, "dew_point_2m": 2.0, "precipitation": 0.0}
+            hourly |= {k: [v] * len(hours) for k, v in values.items()}
+            return {}, [{"hourly": hourly}] * n
         path = "detail" if "/conditions/" in url else "summary"
         self.calls.append((path, [float(b["p"].split(",")[0]) for b in body]))
         self.quota -= len(body) * (5 if path == "detail" else 1)
@@ -178,7 +183,7 @@ def test_a_place_without_data_is_asked_again_after_7_days(tmp_path):
     ask(x, RoadIds(path), pts)
     assert x.paid() == [[0.1]]
     for now in (NOW + MIN, NOW + 7 * DAY - 1):  # each time after a restart
-        out = ask(x, RoadIds(path), pts, now=now)
+        out = ask(x, RoadIds(path), points(1, t0=now), now=now)
         assert x.paid() == [] and out["skipped"] is None
     for k in range(3):
         ask(x, RoadIds(path), pts, now=NOW + 7 * DAY + k * MIN)

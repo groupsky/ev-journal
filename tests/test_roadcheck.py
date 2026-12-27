@@ -13,22 +13,24 @@ START = NOW + 45 * 60_000
 LINE = [[0.2, 0.1], [0.2, 0.1 + 5000 / 111_195]]
 
 
-def road(fid: str, level: int | None, cond: str | None = None, at_s: float = 0) -> dict:
-    """A recorded Xweather route feature: level None is "no road data"."""
+def road(fid: str, level: int | None, cond: str | None = None) -> dict:
+    """A recorded Xweather route feature: level None is "no road data". The
+    same level every hour, from a day before NOW to 32 days after it."""
     props: dict = {"request": {"id": fid, "skipped": False, "success": True, "error": None}}
     if level is not None:
-        period = {"timestamp": at_s, "summary": rc.LEVELS[level], "summaryIndex": level}
+        period = {"summary": rc.LEVELS[level], "summaryIndex": level}
         if cond:
             period["roadSurface"] = {"condition": cond, "tempC": -1.0}
-        props["response"] = [{"dataSource": "vaisala-road-wx", "periods": [period]}]
+        periods = [{"timestamp": NOW // 1000 + h * 3600} | period for h in range(-24, 32 * 24)]
+        props["response"] = [{"dataSource": "vaisala-road-wx", "periods": periods}]
     else:
         props["request"] |= {"success": False, "error": {"code": "warn_no_data"}}
     return {"type": "Feature", "id": fid, "properties": props}
 
 
-def meteo(air: float, dew: float, rain: float, vis: float) -> dict:
+def meteo(air: float, dew: float, rain: float, vis: float, now: int = NOW) -> dict:
     """A recorded Open-Meteo answer: the same values every hour."""
-    t0 = (NOW // 1000) - 24 * 3600
+    t0 = (now // 1000) - 24 * 3600
     times = [t0 + h * 3600 for h in range(72)]
     hourly = {
         "time": times,
@@ -249,7 +251,7 @@ def test_the_check_runs_the_lead_time_before_a_likely_trip(tmp_path, monkeypatch
     due = T0 + 4 * 3_600_000 - 45 * 60_000  # 07:15
     assert cli.road_due(s, state, T0) == due  # wait until then
     fake = Fake([({"X-RateLimit-Remaining-Period": "5000"}, {"success": True, "response": []})])
-    fake.answers.append(({}, [meteo(8.0, 2.0, 0.0, 9000)] * 6))
+    fake.answers.append(({}, [meteo(8.0, 2.0, 0.0, 9000, T0)] * 6))
     out = cli.road_check(s, state, due, fake)
     assert out["trip"]["from"] == "a" and out["for"] == "2026-01-12T08:00+00:00"
     assert out["level"] == "GREEN" and state["road_quota"].readings[0].left == 5000
@@ -616,3 +618,90 @@ def test_used_up_names_the_empty_key_and_not_the_rejected_one(tmp_path, monkeypa
     assert q.ask(lambda pair: ({}, {"error": {"code": 401}}), NOW, 1, 0) == (0, None)
     assert sent == [{"key": 1, "status": "used_up"}]
     assert not q.readings[1].warned
+
+
+NO_ROAD = {"success": False, "response": [road("0", None)]}
+
+
+@pytest.mark.parametrize("case", ["all null", "no hours", "before the first", "after the last"])
+def test_no_estimate_is_not_green(case):
+    m, at = meteo(8, 2, 0, 9000), START
+    if case == "all null":
+        m["hourly"] |= {k: [None] * 72 for k in m["hourly"] if k != "time"}
+    elif case == "no hours":
+        m["hourly"] = {}
+    elif case == "before the first":
+        at = NOW - 2 * DAY
+    else:
+        at = NOW + 2 * DAY  # the last hour is 1 h before
+    fake = Fake([({}, NO_ROAD), ({}, m)])
+    out = rc.at_points([(0.1, 0.2, at)], NOW, client(fake), UTC)
+    assert out["points"][0] | {"at": None} == {
+        "level": None,
+        "what": [],
+        "at": None,
+        "source": "none",
+    }
+    assert out["skipped"] == "estimate"
+
+
+@pytest.mark.parametrize(
+    ("missing", "air", "level"),
+    [
+        ("temperature_2m", 8, None),
+        ("precipitation", 1, None),  # rain would make it ice
+        ("dew_point_2m", 1, None),
+        ("precipitation", 3, "GREEN"),  # too warm for ice: known
+        ("dew_point_2m", 3, "GREEN"),
+        ("visibility", 1, "GREEN"),  # the ice part is known
+    ],
+)
+def test_a_missing_value_that_could_hide_ice_is_not_green(missing, air, level):
+    hourly = meteo(air, -9, 0, 9000)["hourly"]
+    hourly[missing][24] = None  # the hour of NOW
+    assert rc.estimate(hourly, NOW / 1000, rc.Rules()) == (level, [])
+
+
+def test_a_warning_stays_when_another_value_is_missing():
+    hourly = meteo(-1, -9, 2.0, 150)["hourly"]
+    hourly["precipitation"][25] = None  # the hour of the pass; it rained before
+    assert rc.estimate(hourly, NOW / 1000 + 60, rc.Rules()) == ("RED", ["ice", "fog"])
+    hourly["temperature_2m"][24] = None
+    assert rc.estimate(hourly, NOW / 1000, rc.Rules()) == ("RED", ["fog"])
+
+
+@pytest.mark.parametrize("index", ["missing", None, "x", 3, -1])
+def test_a_road_period_without_a_level_gets_the_estimate(index):
+    f = road("0", 0)
+    for p in f["properties"]["response"][0]["periods"]:
+        p["summaryIndex"] = index
+        if index == "missing":
+            del p["summaryIndex"]
+    icy = meteo(air=-1, dew=-1, rain=1, vis=9000)
+    fake = Fake([({}, {"success": True, "response": [f]}), ({}, icy)])
+    out = rc.at_points([(0.1, 0.2, START)], NOW, client(fake), UTC)
+    assert out["points"][0]["level"] == "RED" and out["points"][0]["source"] == "estimate"
+
+
+def test_road_data_that_ends_before_the_pass_is_not_green():
+    f = road("0", 0)
+    resp = f["properties"]["response"][0]
+    resp["periods"] = [p for p in resp["periods"] if p["timestamp"] <= NOW // 1000]
+    icy = meteo(air=-1, dew=-1, rain=1, vis=9000)
+    fake = Fake([({}, {"success": True, "response": [f]}), ({}, icy)])
+    out = rc.at_points([(0.1, 0.2, NOW + 5 * 3_600_000)], NOW, client(fake), UTC)
+    assert out["points"][0]["level"] == "RED" and out["points"][0]["source"] == "estimate"
+
+
+@pytest.mark.parametrize(("worst", "level"), [(0, None), (1, "YELLOW")])
+def test_a_way_with_an_unknown_point_is_not_green(worst, level):
+    """GET /road-check and MQTT: one point of six has no forecast."""
+    feats = [road("0", None), *(road(str(i), worst if i == 3 else 0) for i in range(1, 6))]
+    m = meteo(8, 2, 0, 9000)
+    m["hourly"] = {}
+    answers = [({}, {"success": True, "response": feats})]
+    if worst:
+        answers.append(({}, {"success": True, "response": [road("0", worst, "WET")]}))
+    out = rc.check(LINE, START, NOW, client(Fake([*answers, ({}, m)])), UTC)
+    assert out["level"] == level and out["skipped"] == "estimate"
+    assert (out["road_points"], out["estimate_points"], out["points"]) == (5, 0, 6)

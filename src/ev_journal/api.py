@@ -395,7 +395,8 @@ class RoadCheck(BaseModel):
     checked_at: str = Field(description="Local time of the check.")
     for_: str = Field(alias="for", description="The trip start the check is for.")
     level: str | None = Field(
-        description="Worst level: GREEN, YELLOW or RED. Null: skipped, or no point known."
+        description="Worst level: GREEN, YELLOW or RED. Null: skipped, no point known, or "
+        "no warning but not every point known."
     )
     points: int = Field(description="Points along the way, 1 km apart.")
     road_points: int = Field(description="Points with Xweather road data.")
@@ -405,8 +406,9 @@ class RoadCheck(BaseModel):
         description="quota: no check, no key can pay for the summary; summary: quota: "
         "some points were not asked and have the estimate; detail: quota: "
         "the surface details were not asked; summary: failed, detail: failed: "
-        "the same, because the call failed; estimate: the Open-Meteo call failed, "
-        "the points without road data are left out. Several reasons are joined by '; '."
+        "the same, because the call failed; estimate: the Open-Meteo call failed "
+        "or its answer does not cover the time of a point; points without road data "
+        "and without an estimate are not known. Several reasons are joined by '; '."
     )
     quota_left: int | None = Field(description="Xweather accesses left this period.")
 
