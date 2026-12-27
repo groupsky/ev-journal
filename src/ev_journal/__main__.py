@@ -382,7 +382,9 @@ def run(s: Settings, got: Callable[[Result], None] = lambda r: None) -> list[str
         except Exception as e:  # a side output: the run goes on
             print(f"ev-journal: home place publish failed: {error_kind(e)}", file=sys.stderr)
         try:
-            send_reminders(s, now)
+            # No confirmation, no reminders: they would go out again each run (#114).
+            if "MQTT summary" not in failed:
+                send_reminders(s, now)
         except Exception as e:  # a side output: the run goes on
             print(f"ev-journal: reminders failed: {error_kind(e)}", file=sys.stderr)
     deleted = None

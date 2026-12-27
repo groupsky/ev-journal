@@ -24,7 +24,7 @@ def world(tmp_path, monkeypatch):
     """A run with made-up results and fake outputs. seen: what got an output."""
     r = two_results()[1]
     r.rhythm = {"hols": set(), "ranges": (), "picks": {}}
-    db, seen = FakeInflux(), {"synced": 0, "published": 0, "cleaned": 0}
+    db, seen = FakeInflux(), {"synced": 0, "published": 0, "cleaned": 0, "reminded": 0}
     s = Settings.from_env({"EVJ_DATA_DIR": str(tmp_path), "EVJ_MQTT_URL": URL})
     s = replace(s, api_token="t")
 
@@ -41,7 +41,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(cli, "Influx", lambda *a: db)
     monkeypatch.setattr(cli, "upkeep_part", lambda *a: [])
     monkeypatch.setattr(cli, "tyres_part", lambda *a: None)
-    monkeypatch.setattr(cli, "send_reminders", lambda *a: None)
+    monkeypatch.setattr(cli, "send_reminders", count("reminded"))
     monkeypatch.setattr(charges, "update_stations", lambda *a: "cached")
     monkeypatch.setattr(charges, "sync", count("synced"))
     monkeypatch.setattr(cli, "serve_api", lambda s, state: seen.update(state=state))
@@ -82,6 +82,9 @@ def test_a_failed_output_does_not_stop_the_rest(world, monkeypatch, down):
     assert len(world["state"]["way_rows"]) == len(world["result"].journeys)
     assert world["state"]["rhythm"] is world["result"].rhythm
     assert world["synced"] == 1
+    assert world["cleaned"] == (down in ("nothing", "mqtt"))
+    # Without a confirmation the reminders would go out again each run.
+    assert world["reminded"] == (down != "mqtt")
 
 
 def test_no_cleanup_after_a_failed_write(world, monkeypatch, capsys):
@@ -108,6 +111,12 @@ def test_run_once_ends_with_an_error_when_an_output_failed(world, monkeypatch, c
     assert name in str(e.value.code)
     assert log.count(f"ev-journal: {name} failed: ConnectionRefusedError 111") == 1
     assert SECRET not in log + str(e.value.code) and "broker" not in log + str(e.value.code)
+
+
+def test_a_bad_broker_url_is_not_in_the_error():
+    with pytest.raises(ValueError) as e:
+        mqtt.publish("mqtt://someone:made/up@broker.example", {})
+    assert "made" not in str(e.value) and "broker" not in str(e.value)
 
 
 def test_error_kind_has_no_text():
