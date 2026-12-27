@@ -15,8 +15,10 @@ for the next good run.
 - **Trip**: one `trip` row of `ioniq_sessions`.
 - **Stop**: the time between two trips. A `charge` row of `ioniq_sessions`
   covers the whole stop. Its charging time is `duration_sec` when
-  `duration_is_charge` is true (at most the stop); else the time is not known
-  and counts as 0, so the whole stop counts as not charging (#118).
+  `duration_is_charge` is true (at most the stop). Else the time is not known
+  and counts as 0, so the whole stop counts as not charging (#118). The time
+  from plug in to plug out (`bounds = connector`) counts as not known when the
+  car slept for more than 30 min in the stop (`max_gap_sec`).
 - **Journey** ends at a stop where the car is **more than 30 min not
   charging**, or at a stop **at home with a charge**. A short stop at home
   without a charge does not end the journey. Charges in the stops inside a

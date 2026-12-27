@@ -70,6 +70,29 @@ def test_a_charge_of_unknown_length_ends_the_journey_after_30_min(unknown):
     assert (len(j.charges), j.kwh_charged) == (1, 20.0)
 
 
+def test_plugged_in_all_day_is_not_charging():
+    """bounds = connector: homy gives the time from plug in to plug out."""
+    row = {"duration_is_charge": True, "bounds": "connector"}
+    day, sleep = {"duration_sec": 530 * 60.0}, {"max_gap_sec": 500 * 60.0}
+    assert len(stop_on_the_way(540, **row, **day, **sleep)) == 2
+    # A fast charge keeps the car awake; it may sleep during the coffee after it.
+    (j,) = stop_on_the_way(55, **row, duration_sec=40 * 60.0, max_gap_sec=14 * 60.0)
+    assert (j.charge_min, j.waiting_min) == (40, 15)
+    # The house meter and the car's own data give the charging time itself.
+    for bounds in ("meter", "awake"):
+        known = {"duration_is_charge": True, "bounds": bounds, "duration_sec": 45 * 60.0}
+        (j,) = stop_on_the_way(60, **known, **sleep)
+        assert j.charge_min == 45
+
+
+def test_trips_that_overlap_give_no_negative_charging_time():
+    w = Week()
+    a = w.drive(ms(5, 8), 30, HOME, STATION)
+    w.drive(a - MIN, 30, STATION, LAKE)
+    (j,) = build(w.trips, [], w.fixes, PLACES, UTC).journeys
+    assert j.charge_min == 0
+
+
 def test_a_short_stop_at_home_with_a_charge_of_unknown_length_ends_the_journey():
     assert len(stop_on_the_way(20, HOME, duration_is_charge=False, duration_sec=1200.0)) == 2
 

@@ -390,7 +390,7 @@ def build(
             end=s1,
             place=t.end_place,
             charges=in_stop,
-            charge_ms=min(sum(_charging_ms(c, s0, s1) for c in in_stop), s1 - s0),
+            charge_ms=sum(_charging_ms(c, s0, s1) for c in in_stop),
         )
         nxt = trips[i + 1]
         if stop.splits or t.source != nxt.source or t.hides_a_stop or nxt.hides_a_stop:

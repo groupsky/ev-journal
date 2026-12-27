@@ -29,12 +29,22 @@ def trips(db: Influx) -> list[Trip]:
     ]
 
 
+MAX_SLEEP_SEC = 30 * 60
+
+
 def _charging_ms(r: dict) -> int:
     """The charging time of a charge row, whose start and end span the whole
-    stop. 0 when it is not known: a slow charge while the car slept, so a stop
-    of over 30 min ends the journey (#118)."""
-    sec = _f(r.get("duration_sec")) if r.get("duration_is_charge") else None
-    return round((sec or 0) * 1000)
+    stop. 0 when it is not known: mostly a slow charge while the car slept, so
+    a stop of over 30 min ends the journey (#118).
+
+    With bounds = connector homy gives the time from plug in to plug out. That
+    is not the charging time when the car slept for long: it can stand plugged
+    in all day. A fast charge keeps the car awake."""
+    if not r.get("duration_is_charge"):
+        return 0
+    if r.get("bounds") == "connector" and (_f(r.get("max_gap_sec")) or 0) > MAX_SLEEP_SEC:
+        return 0
+    return round((_f(r.get("duration_sec")) or 0) * 1000)
 
 
 def charges(db: Influx) -> list[Charge]:
