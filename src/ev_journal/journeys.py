@@ -63,6 +63,9 @@ class Charge:
     place: Place | None = None
     peak_kw: float | None = None  # highest charge power (homy power_max_kw)
     battery_temp_max_c: float | None = None  # highest battery temperature
+    # Time charging between start and end, which span the whole stop (#118).
+    # 0: not known; None: all of it.
+    charging_ms: int | None = None
     # filled by price.apply()
     cost_eur: float | None = None  # money paid, when known
     home_cost: bool = False  # the house meter recorded it (ioniq_charges), cost or not
@@ -85,7 +88,7 @@ class Stop:
         if self.not_charging_ms > SPLIT_NOT_CHARGING_MS:
             return True
         # A home charge always ends the journey and the outing.
-        return self.place is not None and self.place.kind == "home" and self.charge_ms > 0
+        return self.place is not None and self.place.kind == "home" and bool(self.charges)
 
 
 @dataclass
@@ -306,6 +309,12 @@ def _overlap(a0: int, a1: int, b0: int, b1: int) -> int:
     return max(0, min(a1, b1) - max(a0, b0))
 
 
+def _charging_ms(c: Charge, s0: int, s1: int) -> int:
+    """The time a charge adds to the stop from s0 to s1."""
+    both = _overlap(c.start, c.end, s0, s1)
+    return both if c.charging_ms is None else min(both, c.charging_ms)
+
+
 def _is_workday(t: int, tz: ZoneInfo) -> bool:
     return datetime.fromtimestamp(t / 1000, tz).weekday() < 5
 
@@ -381,7 +390,7 @@ def build(
             end=s1,
             place=t.end_place,
             charges=in_stop,
-            charge_ms=sum(_overlap(c.start, c.end, s0, s1) for c in in_stop),
+            charge_ms=sum(_charging_ms(c, s0, s1) for c in in_stop),
         )
         nxt = trips[i + 1]
         if stop.splits or t.source != nxt.source or t.hides_a_stop or nxt.hides_a_stop:
