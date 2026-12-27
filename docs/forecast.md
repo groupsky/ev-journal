@@ -342,6 +342,37 @@ With fewer than 20 pairs, or pairs that span less than 20 BMS %, it is the line 
 (a = −1.51, b = 1.065). Sending it (Telegram or a Home
 Assistant notification) is done outside this repo.
 
+## The advice of each evening
+
+The advice changes with each run, and `ev_forecast` is made again each run
+with what is known now. So the store keeps the advice of each evening as it
+was made (table `evening_advice`, one row per morning it is for), to read it
+next to the real use of that day ([#9](https://github.com/groupsky/ev-journal/issues/9)).
+
+- **Which one**: the advice the [plug check](#plug-check) decides on. The runs
+  from 12:00 on write the row and replace it, then the plug check writes it
+  for the last time. When the check fails, the last run before it stays.
+- **After the check time nothing changes the row**: a charge that starts then
+  raises the SoC, and the advice would turn into "no charge needed". A second
+  check after a restart does not change it either, and a check more than 10
+  minutes late writes the row only when there is none.
+- With `EVJ_PLUG_CHECK_AT=none`, it is the last run before midnight.
+- An evening with no good run has no row. It is not made up later.
+- Advice on request (from the car) is not kept.
+- `said` tells what the advice was: `charge`, `no_charge_needed`, `no_time` (a
+  charge is needed, but no time is left in the night zone) or `no_advice` (the
+  battery level is not known, or another cause of
+  [no advice](#plug-check)). With `no_advice` the other values are empty.
+
+**To read it**: when the day is over, its row in `ev_forecast` has the kept
+advice in the `advice_*` fields, next to `real_kwh`
+([outputs.md](outputs.md#ev_forecast--one-row-per-day-at-its-first-ms-local-time)):
+
+```sql
+SELECT real_kwh, advice_said, advice_normal_kwh, advice_bad_kwh, advice_target, advice_level
+FROM ev_forecast WHERE time > now() - 8d
+```
+
 ## Plug check
 
 Each evening at `EVJ_PLUG_CHECK_AT` (`HH:MM` local time, default `22:30`;

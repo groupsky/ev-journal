@@ -113,6 +113,7 @@ def influx_lines(r: Result) -> list[str]:
                     "normal_kwh": f.normal_kwh,
                     "bad_kwh": f.bad_kwh,
                     "real_kwh": f.real_kwh,
+                    **{f"advice_{k}": v for k, v in r.evenings.get(f.day, {}).items()},
                 },
                 f.start,
             )

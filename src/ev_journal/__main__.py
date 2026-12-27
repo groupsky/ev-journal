@@ -35,6 +35,7 @@ from ev_journal import (
     cleanup,
     consumption,
     daycache,
+    evenings,
     forecast,
     health,
     heating,
@@ -347,12 +348,28 @@ def error_kind(e: Exception) -> str:
     return type(e).__name__ + (f" {code}" if isinstance(code, int) else "")
 
 
+def keep_advice(s: Settings, r: Result, check: bool = False) -> None:
+    """Keep the advice of this evening, and put the kept ones next to the real
+    use of their days (#9). check: this is the plug check. Never raises."""
+    try:
+        store = places.open_store(s.data_dir)
+        try:
+            now = int(time.time() * 1000)
+            evenings.keep(store, r.advice, now, s.plug_check_at, ZoneInfo(s.tz), check)
+            r.evenings = evenings.by_day(store)
+        finally:
+            store.close()
+    except Exception as e:  # a side output: the run goes on
+        print(f"ev-journal: the evening advice is not kept: {e!r}", file=sys.stderr)
+
+
 def run(s: Settings, got: Callable[[Result], None] = lambda r: None) -> list[str]:
     """Recompute, then write all outputs. got takes the result before the
     outputs. A failed output is logged and does not stop the others (#114).
     Returns the names of the main outputs that failed."""
     r = compute(s)
     got(r)
+    keep_advice(s, r)
     failed = []
 
     def output(name: str, write: Callable[[], object]) -> object:
@@ -554,6 +571,7 @@ def plug_check(s: Settings, at: int) -> None:
     """Read fresh data, decide, and publish the notice once per evening (#43).
     at: the planned check time; it gives the notice id and time."""
     r = compute(s)
+    keep_advice(s, r, check=True)
     now = int(time.time() * 1000)
     text, why = plug_decision(s, r, now)
     print(f"ev-journal: plug check: {why}")

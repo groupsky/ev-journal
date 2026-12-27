@@ -277,6 +277,7 @@ class Result:
     forecasts: list = field(default_factory=list)  # forecast.Forecast, scored days
     forecast_tries: list = field(default_factory=list)  # forecast.pick rows
     forecast_effects: dict = field(default_factory=dict)  # forecast.plan: keys, rows, table
+    evenings: dict = field(default_factory=dict)  # evenings.by_day: the kept advice per day
     advice: dict | None = None  # tomorrow's forecast and charging advice
     advice_ctx: dict | None = None  # forecast.plan: what forecast.on_request needs
     rhythm: dict | None = None  # forecast.plan: hols, ranges, picks for ways.next_trip
