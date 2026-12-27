@@ -1383,7 +1383,7 @@
             "title": "End"
           },
           "found": {
-            "description": "false: no likely trip in the next 7 days; all else null.",
+            "description": "false: no likely trip in the next 7 days, or the car's place is not known; all else null.",
             "title": "Found",
             "type": "boolean"
           },
@@ -4639,7 +4639,7 @@
     },
     "/next-trip": {
       "get": {
-        "description": "The next likely departure from where the car is now, from the\ncalendar rhythm the forecast finds, with its usual way. found is\nfalse when no trip starts on min_sure of the matching past days.",
+        "description": "The next likely departure from where the car is now, from the\ncalendar rhythm the forecast finds, with its usual way. found is\nfalse when no trip starts on min_sure of the matching past days, or\nwhen the place where the car is now is not known.",
         "operationId": "get_next_trip_next_trip_get",
         "parameters": [
           {

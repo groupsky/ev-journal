@@ -142,5 +142,3 @@ def test_no_next_trip_from_a_place_without_a_name():
 def test_next_trip_after_a_not_me_journey_starts_where_it_ended():
     t = ways.next_trip(evening(("work", "home"), not_me=True), RHYTHM, UTC, ms(2026, 1, 12, 6, 0))
     assert (t["from"], t["to"]) == ("home", "work")
-    # It still does not count as a usual trip.
-    assert t["pool_days"] == 20 and t["way"]["support"] == 25

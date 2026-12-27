@@ -170,8 +170,9 @@ one place to another, learned from the journey tracks of the last recompute.
 `GET /next-trip` gives the next likely departure from where the car is now
 (the end place of the last journey, also of one marked "not me" or one that
 started at a place without a name). When the last journey ended at a place
-without a name, the car's place is not known: `found` is `false`, and there is
-no road check.
+without a name, or without a GPS fix near its end, the car's place is not
+known: `found` is `false`, and there is no road check until the next journey
+ends at a known place.
 
 - For each day from today, up to 7 days, the pool is the past days the
   forecast learns from for that day: the same kind (workday or off day) and

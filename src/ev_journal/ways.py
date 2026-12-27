@@ -169,7 +169,7 @@ def next_trip(
     if not js or rhythm is None:
         return none
     at = past[-1]["to"]  # where the car is now
-    if at is None:  # at a place without a name: no guess
+    if at is None:  # at a place without a name, or no GPS fix at the end: no guess
         return none
     local = _local(now, tz)
     today, first = local.date(), _local(js[0]["start"], tz).date()
