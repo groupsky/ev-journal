@@ -159,6 +159,27 @@ def test_rain_counts_only_in_the_last_hours():
     assert rc.estimate(hourly, NOW / 1000, rc.Rules())[0] == "RED"
 
 
+def test_rain_in_the_hour_the_car_passes_counts():
+    """The car passes 50 min after a full hour; 2 mm fall in that hour.
+    Open-Meteo gives them at the end of the hour."""
+    m = meteo(air=-1, dew=-5, rain=0, vis=9000)
+    hour = m["hourly"]["time"][30]
+    m["hourly"]["precipitation"][31] = 2.0
+    no_road = {"success": False, "response": [road("0", None)]}
+    at = (hour + 50 * 60) * 1000
+    out = rc.at_points([(0.1, 0.2, at)], NOW, client(Fake([({}, no_road), ({}, m)])), UTC)
+    assert out["points"][0]["level"] == "RED"
+
+
+def test_a_pass_on_the_hour_does_not_read_the_next_hour():
+    hourly = meteo(-1, -5, 0, 9000)["hourly"]
+    hour = hourly["time"][30]
+    hourly["precipitation"][31] = 2.0
+    assert rc.estimate(hourly, hour, rc.Rules())[0] == "GREEN"
+    assert rc.estimate(hourly, hour + 1, rc.Rules())[0] == "RED"
+    assert rc.estimate(hourly, hour - 1, rc.Rules())[0] == "GREEN"  # not two hours ahead
+
+
 def test_only_detail_respects_the_reserve():
     fake = Fake([])
     out = rc.check(LINE, START, NOW, client(fake), UTC, reserve=1000, quota_left=5)

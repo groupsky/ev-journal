@@ -297,7 +297,11 @@ def estimate(hourly: dict, at_s: float, rules: Rules) -> tuple[str, list[str]]:
         return vals[k] if k < len(vals) else None
 
     air, dew, vis = val("temperature_2m"), val("dew_point_2m"), val("visibility")
-    rain = [val("precipitation", k) for k in range(max(0, i - rules.precip_hours + 1), i + 1)]
+    # Open-Meteo: precipitation (rain, showers, snow) is the sum of the hour before
+    # its time stamp; temperatures and visibility are values at the stamp. So the
+    # hour in which the car passes is in the next stamp (#110).
+    last = i + 1 if at_s > times[i] else i
+    rain = [val("precipitation", k) for k in range(max(0, i - rules.precip_hours + 1), last + 1)]
     wet = sum(r for r in rain if r) > 0
     level, what = 0, []
     if air is not None:

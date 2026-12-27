@@ -218,7 +218,9 @@ No check when no trip is likely or the trip has no usual way.
   answer.
 - Where Xweather has no road data, a free Open-Meteo estimate with the
   `EVJ_ROAD_*` rules of the README: ice from the air temperature,
-  precipitation and dew point; fog from the visibility. The car app uses the
+  precipitation and dew point; fog from the visibility. The precipitation of
+  the whole clock hour in which the car passes counts too, also when it falls
+  just after the car (#110). The car app uses the
   same first rules: keep them in step when one side changes.
 - The proxy and scheduled check share each key's quota across restarts.
   Set one file path in each of `EVJ_XWEATHER_ID_FILE` and
