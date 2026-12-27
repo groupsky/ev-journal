@@ -163,3 +163,13 @@ def test_a_plan_set_in_the_api_reaches_the_advice(client, data_dir, monkeypatch,
     assert r.advice["day"] == day.isoformat()
     assert r.advice["plans"] == 1
     assert r.advice["plan_kwh"] == pytest.approx(2 * STEP_KM * 1.3 * 0.2, abs=0.1)
+
+
+def test_an_old_store_gets_the_table(data_dir):
+    db = places.open_store(data_dir)
+    db.execute("DROP TABLE plans")
+    db.commit()
+    db.close()
+    db = places.open_store(data_dir)
+    assert plans.km_by_day(db, today()) == {}
+    db.close()

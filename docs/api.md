@@ -572,8 +572,10 @@ A trip that the forecast cannot know, for example a long drive tomorrow
   the plan does not count then.
 - The same day and the same route or place again is the same plan (`200`), so
   a client can send it twice. Other plans for the day add up.
-- The advice has the plan after the next recompute, at most
-  `EVJ_INTERVAL_SEC` later. Its `plans` tells how many are in it.
+- The advice has the plan while it is for that day: from 12:00 the day before
+  to 12:00 of the day. So a plan set for today after 12:00 is in no advice. A
+  change shows after the next recompute, at most `EVJ_INTERVAL_SEC` later.
+  `plans` in the advice tells how many are in it.
 
 ## Advice
 

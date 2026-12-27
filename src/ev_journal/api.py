@@ -1144,8 +1144,9 @@ def create_app(
         responses={200: {"model": Plan, "description": "A repeat; the plan is there already."}},
     )
     def create_plan(p: PlanIn, response: Response, conn=Depends(db)):
-        """Plan a trip to a place or along a saved route on a day. The next
-        recompute adds its energy to the forecast of that day."""
+        """Plan a trip to a place or along a saved route on a day. The
+        forecast adds its energy while the advice is for that day: from 12:00
+        the day before to 12:00 of the day, local time."""
         if p.day < today():
             raise Fail(422, "day: it is over")
         table, target = ("routes", p.route_id) if p.route_id else ("places", p.place_id)
