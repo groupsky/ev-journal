@@ -78,6 +78,8 @@ def test_plugged_in_all_day_is_not_charging():
     # A fast charge keeps the car awake; it may sleep during the coffee after it.
     (j,) = stop_on_the_way(55, **row, duration_sec=40 * 60.0, max_gap_sec=14 * 60.0)
     assert (j.charge_min, j.waiting_min) == (40, 15)
+    # How long it slept is not known: so is the charging time.
+    assert len(stop_on_the_way(55, **row, duration_sec=40 * 60.0)) == 2
     # The house meter and the car's own data give the charging time itself.
     for bounds in ("meter", "awake"):
         known = {"duration_is_charge": True, "bounds": bounds, "duration_sec": 45 * 60.0}

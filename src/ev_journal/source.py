@@ -42,8 +42,10 @@ def _charging_ms(r: dict) -> int:
     in all day. A fast charge keeps the car awake."""
     if not r.get("duration_is_charge"):
         return 0
-    if r.get("bounds") == "connector" and (_f(r.get("max_gap_sec")) or 0) > MAX_SLEEP_SEC:
-        return 0
+    if r.get("bounds") == "connector":
+        sleep = _f(r.get("max_gap_sec"))
+        if sleep is None or sleep > MAX_SLEEP_SEC:
+            return 0
     return round((_f(r.get("duration_sec")) or 0) * 1000)
 
 
