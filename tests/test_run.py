@@ -83,8 +83,8 @@ def test_a_failed_output_does_not_stop_the_rest(world, monkeypatch, down):
     assert world["state"]["rhythm"] is world["result"].rhythm
     assert world["synced"] == 1
     assert world["cleaned"] == (down in ("nothing", "mqtt"))
-    # Without a confirmation the reminders would go out again each run.
-    assert world["reminded"] == (down != "mqtt")
+    # They could go out again each run while an output fails.
+    assert world["reminded"] == (down in ("nothing", "cleanup"))
 
 
 def test_no_cleanup_after_a_failed_write(world, monkeypatch, capsys):
