@@ -240,7 +240,7 @@ sends the same `id` twice, also after a restart. `time` is local ISO time.
 `text` is Bulgarian. Kinds:
 
 - `plug_check`: the evening plug check ([forecast.md](forecast.md#plug-check));
-  `id` is `plug_check:<local date>`.
+  `id` is `plug_check:<local date>`. Without an advice at most one per last trip.
 
 - `upkeep`: an upkeep item ([api.md](api.md#upkeep)) is near or past its
   due date or km. One notice per threshold:

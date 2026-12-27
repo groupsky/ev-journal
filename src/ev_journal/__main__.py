@@ -550,12 +550,20 @@ def plug_check(s: Settings, at: int) -> None:
     from ev_journal import mqtt
 
     local = datetime.fromtimestamp(at / 1000, ZoneInfo(s.tz))
+    # Without an advice only on the first evening after the last trip (#116).
+    once = None if r.advice or not r.trips else plugcheck.no_advice_key(r.trips[-1].start)
     n = plugcheck.notice(local.date().isoformat(), local.isoformat(timespec="seconds"), text)
     store = places.open_store(s.data_dir)
     try:
-        plugcheck.send(
-            store, n, lambda m: mqtt.publish(s.mqtt_url, m, mqtt.NOTICE_TOPIC, retain=False), now
+        sent = plugcheck.send(
+            store,
+            n,
+            lambda m: mqtt.publish(s.mqtt_url, m, mqtt.NOTICE_TOPIC, retain=False),
+            now,
+            once,
         )
+        if not sent:
+            print("ev-journal: plug check: the notice went out before, not sent again")
     finally:
         store.close()
 

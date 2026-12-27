@@ -305,7 +305,8 @@ Each evening at `EVJ_PLUG_CHECK_AT` (`HH:MM` local time, default `22:30`;
 a notice on `homy/ioniq/notice` ([outputs.md](outputs.md#notices)) when all
 of these hold:
 
-1. **A charge is needed**: the advice for tomorrow has a `level`.
+1. **A charge is needed**: the advice for tomorrow has a `level`. Or there is
+   **no advice** (see below).
 2. **The car is at home**: the last trip ended at the `home` place, and no
    car frame after it shows driving speed (above 3 km/h, as in homy). homy writes a trip row only when the trip
    ends, so a trip still running is seen only by its frames.
@@ -329,6 +330,15 @@ car's charge timer often starts later. So the meter alone only says
 The text is "Колата не е включена за зареждане." (out) or "Не виждам дали
 колата е включена." (unknown), then the advice `message`. Unknown sends too:
 a missed charge costs more than one extra message.
+
+**Without an advice** it is not known if a charge is needed, so this is never
+taken as "no charge needed" (#116). The usual cause is a SoC that is not known:
+the car has sent nothing for 7 days. Others are fewer than 3 days to learn from,
+or a wrong `EVJ_HOLIDAYS`. The points 2 and 3 count as always, and the text ends
+with "Не знам дали е нужно зареждане: нивото на батерията не е известно." To not
+send it each evening of a long holiday, it goes out once: on the first such
+evening after the last trip. The store keeps the start of that trip for this.
+The log gives the reason `no advice`.
 
 The loop wakes up for the check time; it does not wait for its next run. The
 check runs once per evening: when it fails, or the car comes home later, no
