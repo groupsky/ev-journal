@@ -653,10 +653,10 @@ def test_no_estimate_is_not_green(case):
         ("dew_point_2m", 1, None),
         ("precipitation", 3, "GREEN"),  # too warm for ice: known
         ("dew_point_2m", 3, "GREEN"),
-        ("visibility", 1, "GREEN"),  # the ice part is known
+        ("visibility", 8, None),  # it could hide fog
     ],
 )
-def test_a_missing_value_that_could_hide_ice_is_not_green(missing, air, level):
+def test_a_missing_value_that_could_hide_a_warning_is_not_green(missing, air, level):
     hourly = meteo(air, -9, 0, 9000)["hourly"]
     hourly[missing][24] = None  # the hour of NOW
     assert rc.estimate(hourly, NOW / 1000, rc.Rules()) == (level, [])
@@ -683,14 +683,29 @@ def test_a_road_period_without_a_level_gets_the_estimate(index):
     assert out["points"][0]["level"] == "RED" and out["points"][0]["source"] == "estimate"
 
 
-def test_road_data_that_ends_before_the_pass_is_not_green():
+@pytest.mark.parametrize(
+    ("steps", "min_after", "level", "source"),
+    [
+        ({0: 0}, 60, "GREEN", "road"),
+        ({0: 0}, 61, "YELLOW", "estimate"),  # a GREEN step far before the pass
+        ({0: 2}, 61, "RED", "road"),  # a warning stays
+        ({0: None, 15: 2}, 5, "RED", "road"),  # no level, then RED
+        ({0: 0}, -300, "GREEN", "road"),  # a pass in the past: the road data of now
+        ({-10: 2, 5: 0}, -5, "RED", "road"),  # 5 minutes ago
+    ],
+)
+def test_road_data_must_reach_the_pass(steps, min_after, level, source):
     f = road("0", 0)
-    resp = f["properties"]["response"][0]
-    resp["periods"] = [p for p in resp["periods"] if p["timestamp"] <= NOW // 1000]
-    icy = meteo(air=-1, dew=-1, rain=1, vis=9000)
-    fake = Fake([({}, {"success": True, "response": [f]}), ({}, icy)])
-    out = rc.at_points([(0.1, 0.2, NOW + 5 * 3_600_000)], NOW, client(fake), UTC)
-    assert out["points"][0]["level"] == "RED" and out["points"][0]["source"] == "estimate"
+    f["properties"]["response"][0]["periods"] = [
+        {"timestamp": NOW // 1000 + m * 60, "summaryIndex": lv} for m, lv in steps.items()
+    ]
+    answers = [({}, {"success": True, "response": [f]})]
+    if level == "RED":
+        answers.append(({}, {"success": True, "response": [road("0", 2, "ICE")]}))
+    answers.append(({}, meteo(air=1, dew=1, rain=0, vis=9000)))  # YELLOW
+    pts = [(0.1, 0.2, NOW + min_after * 60_000)]
+    out = rc.at_points(pts, NOW, client(Fake(answers)), UTC)["points"][0]
+    assert (out["level"], out["source"]) == (level, source)
 
 
 @pytest.mark.parametrize(("worst", "level"), [(0, None), (1, "YELLOW")])

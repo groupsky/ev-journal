@@ -407,7 +407,7 @@ class RoadCheck(BaseModel):
         "some points were not asked and have the estimate; detail: quota: "
         "the surface details were not asked; summary: failed, detail: failed: "
         "the same, because the call failed; estimate: the Open-Meteo call failed "
-        "or its answer does not cover the time of a point; points without road data "
+        "or does not cover the time of a point, or a value is missing; points without road data "
         "and without an estimate are not known. Several reasons are joined by '; '."
     )
     quota_left: int | None = Field(description="Xweather accesses left this period.")

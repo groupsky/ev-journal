@@ -27,7 +27,7 @@ STEP_M = 1000.0  # one point per km along the way
 MINDIST = "100m"  # always sent: Xweather skips points closer than 1 km by default
 DETAIL_COST = 5  # roadweather/conditions costs 5 accesses per point
 SHARE_S = 30 * 60  # a shared timeline counts for a point this near one of its periods
-HOUR_S = 3600  # the longest forecast step: a value further away says nothing (#112)
+HOUR_S = 3600  # the longest forecast step: a GREEN further away says nothing (#112)
 METEO_BATCH = 50  # points per Open-Meteo call
 
 
@@ -194,6 +194,17 @@ def _level(period: dict | None) -> int | None:
     return lv if 0 <= lv < len(LEVELS) else None
 
 
+def _passed(periods: list, at_s: float, now_s: float) -> dict | None:
+    """The period for a pass at at_s, the nearest one. A GREEN period does
+    not count when it is over an hour from the pass (for a pass in the past:
+    from the time between the pass and now). A warning always does."""
+    p = _nearest(periods, at_s)
+    if p is None or _level(p) != 0:
+        return p
+    near = at_s - HOUR_S <= p.get("timestamp", 0) <= max(at_s, now_s) + HOUR_S
+    return p if near else None
+
+
 def _road_body(pts: list, times: list[float], now_ms: int) -> list[dict]:
     return [
         {"p": f"{lat:.6f},{lon:.6f}", "id": str(i), "from": f"+{_from(t, now_ms)}minutes"}
@@ -277,8 +288,9 @@ def _ask(
         for k, i in enumerate(ask):
             feature = answers.get(str(k), {})
             fid, periods = _forecast(feature)
-            at_s = max(times[i], now_ms) / 1000  # no forecast for the past
-            got[i] = (fid, _nearest(periods, at_s, HOUR_S))
+            if not path:  # a summary period without a level says nothing (#112)
+                periods = [p for p in periods if _level(p) is not None]
+            got[i] = (fid, _passed(periods, times[i] / 1000, now_ms / 1000))
             if fid is not None:
                 start_s = now_ms / 1000 + _from(times[i], now_ms) * 60
                 ids.keep(path, fid, start_s, periods, now_ms)
@@ -299,7 +311,7 @@ def _ask(
 def estimate(hourly: dict, at_s: float, rules: Rules) -> tuple[str | None, list[str]]:
     """Level and what (ice, fog) from Open-Meteo hourly data at at_s. The
     level is None when the data does not reach at_s, or when a missing value
-    could hide ice (#112)."""
+    could hide ice or fog (#112)."""
     times = hourly.get("time") or []
     i = max((k for k, t in enumerate(times) if t <= at_s), default=None)
     if i is None or at_s - times[i] >= HOUR_S:
@@ -328,7 +340,7 @@ def estimate(hourly: dict, at_s: float, rules: Rules) -> tuple[str | None, list[
         level = max(level, 2 if vis < rules.fog_red_m else 1)
         what.append("fog")
     if level == 0 and (
-        air is None or (air <= rules.ice_yellow_c and (dew is None or None in rain))
+        air is None or vis is None or (air <= rules.ice_yellow_c and (dew is None or None in rain))
     ):
         return None, []
     return LEVELS[level], what

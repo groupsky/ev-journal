@@ -30,6 +30,7 @@ class Xweather:
             hours = range(-24, 48)  # mild and dry
             hourly = {"time": [t0 + h * 3600 for h in hours]}
             values = {"temperature_2m": 8.0, "dew_point_2m": 2.0, "precipitation": 0.0}
+            values["visibility"] = 9000.0
             hourly |= {k: [v] * len(hours) for k, v in values.items()}
             return {}, [{"hourly": hourly}] * n
         path = "detail" if "/conditions/" in url else "summary"

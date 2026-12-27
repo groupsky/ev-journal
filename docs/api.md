@@ -250,17 +250,18 @@ No check when no trip is likely or the trip has no usual way.
   `skipped` has `"summary: failed"` (those points get the estimate) or
   `"detail: failed"` (no `what`). When the summary call fails and no point
   has an answer yet, the whole check fails (`502` from the proxy).
-- Road data counts for a point only when a period with a level is within
-  1 hour of the pass. Else the point gets the estimate.
+- A road data period without a level does not count, and a GREEN one only
+  within 1 hour of the pass (of now, for a pass in the past). A point with no
+  period left gets the estimate.
 - **A point can be not known** (#112). This is so when it has no road data and
   - the Open-Meteo call fails,
   - the answer has no hour that covers the pass (also a pass before its first
     or after its last hour), or
-  - a value is missing that could hide ice: the air temperature, or, at
-    `EVJ_ROAD_ICE_YELLOW_C` or colder, the dew point or the precipitation.
+  - a value is missing that could hide ice or fog: the air temperature, the
+    visibility, or, at `EVJ_ROAD_ICE_YELLOW_C` or colder, the dew point or the
+    precipitation.
 
-  A missing visibility alone does not make a point unknown: then only fog is
-  not checked. A warning from the values that are there always stays.
+  A warning from the values that are there always stays.
 - A point that is not known has no level and is in no count and not in `items`,
   and `skipped` has `"estimate"` (reasons are joined by `; `). The `level` of
   the way is then the worst known level when that is YELLOW or RED, else
@@ -327,7 +328,8 @@ The answer has one entry per point, in the same order:
 - `level`: `GREEN`, `YELLOW`, `RED`, or `null` when not known.
 - `source`: `road` (Xweather road data), `estimate` (Open-Meteo) or `none`.
   `none` always comes with `level: null`: there is no road data, and the
-  estimate failed or does not cover the time (see [Road check](#road-check)).
+  estimate failed, does not cover the time or has a value missing (see
+  [Road check](#road-check)).
 - `skipped` as in `GET /road-check`. With `"quota"` no summary was available and
   every point has `level: null`, `source: "none"`.
 
