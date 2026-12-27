@@ -233,6 +233,7 @@ def test_a_restart_after_a_sent_notice_sends_no_second_one(monkeypatch, tmp_path
     monkeypatch.setattr(cli, "plug_decision", lambda s, r, now: ("text", "why"))
     monkeypatch.setattr(mqtt, "publish", lambda url, m, topic, retain: sent.append(m["id"]))
     real, at = cli.plug_check, ms(2026, 1, 10, 22, 30)
-    for start in (at - 10_000, at + 5 * 60_000, at + 10 * 60_000):  # two restarts
+    for minutes in (0, 5, 10, 100):  # three restarts, the last one after midnight
+        start = at + minutes * 60_000
         assert loop_checks(monkeypatch, tmp_path, start, 1, real) == [at]
     assert sent == ["plug_check:2026-01-10"]
