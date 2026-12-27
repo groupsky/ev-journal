@@ -101,3 +101,9 @@ def test_month_mod():
     assert ck.FAMILIES["month_mod2"](date(2026, 12, 1), "workday") != ck.FAMILIES["month_mod2"](
         date(2027, 1, 1), "workday"
     )
+
+
+def test_week_parity_goes_on_over_the_new_year():
+    d = date(2026, 12, 21)
+    got = [ck.iso_week_parity(d + timedelta(weeks=i), "workday") for i in range(5)]
+    assert got in ([0, 1, 0, 1, 0], [1, 0, 1, 0, 1])

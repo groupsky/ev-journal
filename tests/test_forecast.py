@@ -20,6 +20,24 @@ def at(d, h, m=0):
     return datetime.combine(d, time(h, m), UTC)
 
 
+@pytest.mark.parametrize("day", [date(2026, 12, 21), date(2027, 1, 4)])
+def test_a_heavy_week_after_the_new_year(day):
+    """Every second week needs about 16 kWh a day, the others about 4."""
+    trips, d = [], date(2026, 7, 6)
+    while d < day:
+        if d.weekday() < 5:
+            monday = d - timedelta(days=d.weekday())
+            heavy = (day - monday).days // 7 % 2 == 0
+            t = int(datetime(d.year, d.month, d.day, 8, tzinfo=UTC).timestamp() * 1000)
+            kwh = (16.0 if heavy else 4.0) + d.day % 3 * 0.3
+            trips.append(Trip(start=t, end=t + 3_600_000, kwh=kwh, km=50.0))
+        d += timedelta(days=1)
+    e = day - timedelta(days=1)
+    now = int(datetime(e.year, e.month, e.day, 21, tzinfo=UTC).timestamp() * 1000)
+    a = plan(Result(trips, [], [], []), UTC, now, 40.0, 0.305, set(), "07:30")
+    assert a["normal_kwh"] > 10, a["message"]
+
+
 def test_night_zones():
     assert WINTER == (at(date(2026, 1, 12), 22), at(date(2026, 1, 13), 6))
     assert SUMMER == (at(date(2026, 7, 13), 23), at(date(2026, 7, 14), 7))

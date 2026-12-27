@@ -44,7 +44,7 @@ holidays to learn from alone.
   | key | value | looks back |
   |---|---|---|
   | `weekday` | Monday … Sunday | 84 days |
-  | `iso_week_parity` | odd or even ISO week | 56 days |
+  | `iso_week_parity` | odd or even week; weeks count from a fixed Monday and go on over the new year | 56 days |
   | `month_parity` | odd or even month | 122 days |
   | `month_part` | days 1–10, 11–20, 21–31 | 91 days |
   | `month` | the month of the year | 365 days |
