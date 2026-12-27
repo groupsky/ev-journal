@@ -282,7 +282,7 @@ outside temperature and the speed do to kWh/100 km.
     steady; with 15 s it is 27–35 %. A month has 5 km in 5–9 bands with 5 s,
     and in 7–13 with 15 s.
     Test of the longer gap: 4,800 windows of 12.5–15 s with all their frames
-    and the same speed at both ends, summed once in full and once from the
+    and end speeds at most 2 km/h apart, summed once in full and once from the
     two ends only. From the ends, the kWh/100 km of all windows of a 20 km/h
     band together are the same within 2 % from 40 km/h up. They are 3–4 % too
     high at 20–40 km/h and 10 % too high below 20 km/h, where a third of the
