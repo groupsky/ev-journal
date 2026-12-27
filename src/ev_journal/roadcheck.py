@@ -321,30 +321,34 @@ def estimate(hourly: dict, at_s: float, rules: Rules) -> tuple[str | None, list[
     if i is None or at_s - times[i] >= HOUR_S:
         return None, []
 
-    def val(name, k=i):
+    def val(name, k):
         vals = hourly.get(name) or []
         return vals[k] if k < len(vals) else None
 
-    air, dew, vis = val("temperature_2m"), val("dew_point_2m"), val("visibility")
-    # Open-Meteo: precipitation (rain, showers, snow) is the sum of the hour before
-    # its time stamp; temperatures and visibility are values at the stamp. So the
-    # hour in which the car passes is in the next stamp (#110).
+    # Open-Meteo: temperatures and visibility are values at the stamp;
+    # precipitation (rain, showers, snow) is the sum of the hour before it (#110).
+    # So between two stamps both count, with the worse value of each kind (#122).
     last = i + 1 if at_s > times[i] else i
+    around = range(i, last + 1)
+    airs = [val("temperature_2m", k) for k in around]
+    dews = [val("dew_point_2m", k) for k in around]
+    fogs = [val("visibility", k) for k in around]
+    air = min((a for a in airs if a is not None), default=None)
+    vis = min((v for v in fogs if v is not None), default=None)
+    gaps = [a - d for a, d in zip(airs, dews, strict=True) if a is not None and d is not None]
     rain = [val("precipitation", k) for k in range(max(0, i - rules.precip_hours + 1), last + 1)]
     wet = sum(r for r in rain if r) > 0
     level, what = 0, []
     if air is not None:
         if air <= rules.ice_red_c and wet:
             level, what = 2, ["ice"]
-        elif air <= rules.ice_yellow_c and (
-            wet or (dew is not None and air - dew <= rules.dew_gap_c)
-        ):
+        elif air <= rules.ice_yellow_c and (wet or (gaps and min(gaps) <= rules.dew_gap_c)):
             level, what = 1, ["ice"]
     if vis is not None and vis < rules.fog_yellow_m:
         level = max(level, 2 if vis < rules.fog_red_m else 1)
         what.append("fog")
     if level == 0 and (
-        air is None or vis is None or (air <= rules.ice_yellow_c and (dew is None or None in rain))
+        None in airs or None in fogs or (air <= rules.ice_yellow_c and None in dews + rain)
     ):
         return None, []
     return LEVELS[level], what
