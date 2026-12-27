@@ -9,7 +9,13 @@ from ev_journal import places, plugcheck
 from ev_journal.settings import Settings
 
 TZ = ZoneInfo("Europe/Sofia")
-ADVICE = {"day": "2026-01-11", "level": "low", "message": "Утре: около 7 kWh."}
+ADVICE = {
+    "day": "2026-01-11",
+    "made_at": "2026-01-10T22:30:05+02:00",
+    "level": "low",
+    "capped": False,
+    "message": "Утре: около 7 kWh.",
+}
 ARRIVED = 1_000_000
 
 
@@ -191,6 +197,7 @@ def run_check(monkeypatch, tmp_path, kind="home", evenings=None, **fake):
         mqtt_url="mqtt://broker",
         tz="Europe/Sofia",
         data_dir=tmp_path,
+        plug_check_at="22:30",
     )
     for day, r.advice, trip.end in evenings or [(10, ADVICE, ARRIVED)] * 2:
         trip.start = trip.end - 600_000

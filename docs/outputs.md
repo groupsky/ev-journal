@@ -115,6 +115,19 @@ The forecast of each of the last 91 full days, made only from the days
 before it, next to the real need ([forecast.md](forecast.md)). Fields
 `day_type`, `normal_kwh`, `bad_kwh`, `real_kwh`.
 
+These are made again each run. The `advice_*` fields are the advice of the
+evening before, kept as it was made
+([forecast.md](forecast.md#the-advice-of-each-evening)). A day without a kept
+advice has none of them.
+
+| field | meaning |
+|---|---|
+| `advice_made_ts` | when it was made, ms |
+| `advice_said` | `charge`, `no_charge_needed`, `no_time` or `no_advice` |
+| `advice_day_type`, `advice_normal_kwh`, `advice_bad_kwh` | the forecast in it, with planned trips |
+| `advice_target` | SoC % (BMS) at departure |
+| `advice_level`, `advice_start`, `advice_end` | the charge to set (local ISO times); not there when `advice_said` is not `charge` |
+
 ### `ev_preheat` — one row per preheat on the plug, at its start
 
 Tag `source`: `state` (the car app said `plugged-preheat`) or `meter` (the

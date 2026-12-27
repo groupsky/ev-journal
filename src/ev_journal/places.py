@@ -64,6 +64,7 @@ def open_store(data_dir: Path) -> sqlite3.Connection:
         charges,
         consumption,
         daycache,
+        evenings,
         health,
         ovms,
         plans,
@@ -76,6 +77,7 @@ def open_store(data_dir: Path) -> sqlite3.Connection:
     plans.init(db)
     consumption.init(db)
     daycache.init(db)
+    evenings.init(db)
     health.init(db)
     upkeep.init(db)
     tyres.init(db)
