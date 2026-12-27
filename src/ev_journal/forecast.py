@@ -414,6 +414,7 @@ class Advice:
     end: datetime | None = None
     capped: bool = False  # the night zone cannot reach the wanted target
     # capped with no level: no time is left in the night zone (#41)
+    over_full: bool = False  # the bad day needs more than a full battery (#19)
     # A charge that already runs (#61): its level, start and the BMS % it
     # reaches if it is not stopped, at the zone end and at departure.
     charging_now: bool = False
@@ -445,6 +446,7 @@ def advise(
     running: (meter kW now, start of the running block) when the meter
     shows a charge now (#61)."""
     a = _advise(soc_now, bad_kwh, kwh_per_pct, zone, departure, reserve_pct, now, step_min, levels)
+    a.over_full = bad_kwh > 100 * kwh_per_pct
     if running is not None:
         _running(a, soc_now, kwh_per_pct, zone, departure, now, levels, *running)
     return a
@@ -540,6 +542,8 @@ def message(
         )
         if a.capped:
             s += " Повече не се достига в нощната зона."
+    if a.over_full:
+        s += " Лош ден иска повече от пълна батерия: ще трябва зареждане по пътя."
     if preheat_off:
         s += " Утре е почивен ден: изключи затоплянето."
     return s

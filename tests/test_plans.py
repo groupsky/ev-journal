@@ -48,6 +48,14 @@ def test_two_plans_for_a_day_add_up():
     assert "Включени са 15 kWh за 2 планирани пътувания." in a["message"]
 
 
+@pytest.mark.parametrize("soc", [40.0, 100.0])
+def test_a_plan_over_a_full_battery_says_so(soc):
+    """0.3 kWh per %: a full battery has 30 kWh."""
+    text = "ще трябва зареждане по пътя"
+    assert text in advice_at(planned={TUESDAY: [150.0]}, soc=soc)["message"]
+    assert text not in advice_at(planned={TUESDAY: [100.0]}, soc=soc)["message"]
+
+
 @pytest.mark.parametrize("days", [-1, 1, 7])
 def test_only_the_next_morning_counts(days):
     """A plan that is over never counts again; a later one waits."""

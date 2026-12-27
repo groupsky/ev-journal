@@ -351,7 +351,7 @@ driving?" ([#47](https://github.com/groupsky/ev-journal/issues/47)).
 ## Later
 
 - **Home charge SoC estimate**: SoC during a home charge from the house meter, the SoC at plug-in and the temperatures, learned from past charges; and tracking of the battery model (kWh per %, meter-to-battery ratio) to find deviations.
-- **Forecast for tomorrow and charging advice**: day type (workday, weekend, holiday), planned trips, the temperature forecast and past outings. The goal is **battery life first**: charge only to the % needed plus a reserve, end close to departure, keep a lower % for long parks, and choose the power level for timing (end inside the night tariff zone).
+- **Forecast for tomorrow and charging advice**: day type (workday, weekend, holiday), planned trips and past outings (built: [forecast.md](forecast.md); a temperature term did not help). The goal is **battery life first**: charge only to the % needed plus a reserve, end close to departure, keep a lower % for long parks, and choose the power level for timing (end inside the night tariff zone).
 - **Contactor control**: the car can limit charging only by hours, not by %. A contactor on the home charger supply lets software stop the charge at the needed %. When the automation is down, the car charges.
 - **Home reader**: an indoor phone that reads the car during home charges, for live SoC. It lives in the logger app, not here.
 

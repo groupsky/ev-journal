@@ -88,7 +88,9 @@ day can tell. The owner's client sets it through the API
   is in the forecast already.
 - **Only the plans of the next morning's day count.** A plan for a later day
   waits, and a plan that is over never counts again. Two plans for a day add up.
-- The advice says it: `plans`, `plan_kwh` and a sentence in the message.
+- The advice says it: `plans`, `plan_kwh` and a sentence in the message. The
+  target is at most 100 %. When the bad day needs more than a full battery, the
+  message says that a charge on the way is needed.
 - The back-test and `ev_forecast` are without plans. The trip itself counts
   later as a past day, like any other.
 
@@ -184,7 +186,8 @@ the pool from its morning temperature to that of the forecast day. It got the
 With the margin of each term set so that all cover the same 94.5 %, the mean
 over-forecast is 8.7 kWh for none and 8.7–9.9 kWh for the terms. On the 31 cold
 days alone the order of the normal-day error is the same (5.07 kWh for none, 5.27–5.75 with a
-term). Why: the pool is the last 28 days, so it follows the season by itself,
+term). Why: in this test no calendar key was picked, so the pool was the last
+28 days. It follows the season by itself,
 and what is left is mostly how far the car goes, which the temperature does
 not tell.
 
