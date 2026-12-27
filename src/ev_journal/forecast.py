@@ -611,7 +611,7 @@ def plan(
     r.forecasts = [f for f in fs if f.day > last - timedelta(days=SCORE_DAYS)]
     for f in r.forecasts:
         f.start = day_start(f.day, tz)
-    day = (local + timedelta(hours=12)).date()
+    day = advice_day(local)
     need = daily_need(r, tz, min(day - timedelta(days=1), today))
     f = forecast(need, day, hols, ranges, picks)
     if f is None or soc_now is None:
@@ -691,6 +691,12 @@ def kwh_per_km(r: Result, now: int, days: int = POOL_DAYS) -> float:
     ts = [t for t in r.trips if id(t) not in skip and t.start >= since and t.km and t.kwh]
     km = sum(t.km for t in ts)
     return sum(t.kwh for t in ts) / km if km else DEFAULT_KWH_PER_KM
+
+
+def advice_day(local: datetime) -> date:
+    """The day an advice made at this local time is for: after 12:00
+    tomorrow, before it today."""
+    return (local + timedelta(hours=12)).date()
 
 
 def on_request(ctx: dict, soc: float | None, km_home: float | None, now: datetime) -> dict:
