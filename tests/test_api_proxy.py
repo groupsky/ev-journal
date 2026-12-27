@@ -1,5 +1,6 @@
 """The proxy for the car and the car token (#70). Made-up points near 0 N 0 E."""
 
+import time
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -61,12 +62,14 @@ def app_client(data_dir, s, fake, limit=None, who=TOKEN):
 
 
 def green(n):
+    # At the time of ROAD, and now: a point in the past gets the road data of now.
+    periods = [{"timestamp": t, "summaryIndex": 0} for t in (1_800_000_000, time.time())]
     feats = [
         {
             "id": str(i),
             "properties": {
                 "request": {"id": str(i), "success": True},
-                "response": [{"periods": [{"timestamp": 0, "summaryIndex": 0}]}],
+                "response": [{"periods": periods}],
             },
         }
         for i in range(n)

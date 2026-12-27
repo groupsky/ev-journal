@@ -255,9 +255,24 @@ No check when no trip is likely or the trip has no usual way.
   `skipped` has `"summary: failed"` (those points get the estimate) or
   `"detail: failed"` (no `what`). When the summary call fails and no point
   has an answer yet, the whole check fails (`502` from the proxy).
-- When the Open-Meteo call fails, the road data is kept, the points without
-  it are left out, and `skipped` has `"estimate"` (reasons are joined by
-  `; `). With no point known at all, `level` is `null`.
+- The road data period nearest to the pass counts. When it has no level, only
+  a YELLOW or RED period within 1 hour counts instead. A GREEN period more
+  than 1 hour from the pass does not count (for a pass in the past: from the
+  time between the pass and now). A point with no period left gets the
+  estimate.
+- **A point can be not known** (#112). This is so when it has no road data and
+  - the Open-Meteo call fails,
+  - the answer has no hour that covers the pass (also a pass before its first
+    or after its last hour), or
+  - a value is missing that could hide ice or fog: the air temperature, the
+    visibility, or, at `EVJ_ROAD_ICE_YELLOW_C` or colder, the dew point or the
+    precipitation.
+
+  A warning from the values that are there always stays.
+- A point that is not known has no level and is in no count and not in `items`,
+  and `skipped` has `"estimate"` (reasons are joined by `; `). The `level` of
+  the way is then the worst known level when that is YELLOW or RED, else
+  `null`: **GREEN means that every point is known**.
 - The key is never in the logs or the output.
 
 `GET /road-check` gives the last result, `404` before the first:
@@ -270,7 +285,8 @@ No check when no trip is likely or the trip has no usual way.
  "skipped": null, "quota_left": 8990}
 ```
 
-- `level` is the worst along the way, `null` when skipped. `items` are the
+- `level` is the worst along the way. `null`: not known (skipped, or no
+  warning but not every point is known). `items` are the
   points that are not GREEN, by km from the start; no place or road names.
 - `source` is `road` (Xweather road data) or `estimate` (Open-Meteo).
 
@@ -318,6 +334,9 @@ The answer has one entry per point, in the same order:
 
 - `level`: `GREEN`, `YELLOW`, `RED`, or `null` when not known.
 - `source`: `road` (Xweather road data), `estimate` (Open-Meteo) or `none`.
+  `none` always comes with `level: null`: there is no road data, and the
+  estimate failed, does not cover the time or has a value missing (see
+  [Road check](#road-check)).
 - `skipped` as in `GET /road-check`. With `"quota"` no summary was available and
   every point has `level: null`, `source: "none"`.
 

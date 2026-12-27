@@ -26,7 +26,13 @@ class Xweather:
     def __call__(self, url, body=None):
         if url.startswith(rc.OPEN_METEO):
             n = url.split("latitude=")[1].split("&")[0].count("%2C") + 1
-            return {}, [{"hourly": {}}] * n
+            t0 = self.now // 1000 // 3600 * 3600
+            hours = range(-24, 48)  # mild and dry
+            hourly = {"time": [t0 + h * 3600 for h in hours]}
+            values = {"temperature_2m": 8.0, "dew_point_2m": 2.0, "precipitation": 0.0}
+            values["visibility"] = 9000.0
+            hourly |= {k: [v] * len(hours) for k, v in values.items()}
+            return {}, [{"hourly": hourly}] * n
         path = "detail" if "/conditions/" in url else "summary"
         self.calls.append((path, [float(b["p"].split(",")[0]) for b in body]))
         self.quota -= len(body) * (5 if path == "detail" else 1)
@@ -178,7 +184,7 @@ def test_a_place_without_data_is_asked_again_after_7_days(tmp_path):
     ask(x, RoadIds(path), pts)
     assert x.paid() == [[0.1]]
     for now in (NOW + MIN, NOW + 7 * DAY - 1):  # each time after a restart
-        out = ask(x, RoadIds(path), pts, now=now)
+        out = ask(x, RoadIds(path), points(1, t0=now), now=now)
         assert x.paid() == [] and out["skipped"] is None
     for k in range(3):
         ask(x, RoadIds(path), pts, now=NOW + 7 * DAY + k * MIN)
@@ -494,3 +500,30 @@ def test_the_proxy_and_the_road_check_share_the_links(tmp_path, monkeypatch):
     assert [len(c) for c in x.paid()] == [2]
     cli.proxy_road(s, state, [(0.1, 0.2, NOW)], x)
     assert x.paid() == []
+
+
+def test_points_that_share_a_road_keep_a_missing_level_and_a_warning():
+    """One paid point; the others read its timeline by the same rules (#112)."""
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+    ask(x, ids, points(3))
+    x.paid()
+
+    def steps(levels):
+        def fetch(url, body=None):
+            headers, data = x(url, body)
+            if not url.startswith(rc.OPEN_METEO):
+                data["response"][0]["properties"]["response"][0]["periods"] = [
+                    {"timestamp": NOW // 1000 + m * 60, "summaryIndex": v}
+                    for m, v in levels.items()
+                ]
+            return headers, data
+
+        return fetch
+
+    later = NOW + 20 * MIN  # the timelines of the first call are too old
+    out = ask(steps({20: None, 80: 0}), ids, points(3, t0=later), now=later)
+    assert [p["source"] for p in out["points"]] == ["estimate"] * 3
+    assert x.paid() == [[0.1]]
+    later = NOW + 40 * MIN
+    out = ask(steps({30: 2, 45: 0}), ids, points(3, t0=later - 5 * MIN), now=later)
+    assert [p["level"] for p in out["points"]] == ["RED"] * 3  # passed 5 to 3 minutes ago
