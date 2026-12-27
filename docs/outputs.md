@@ -4,6 +4,12 @@ Every run reads all of the history and recomputes everything. Each row is
 written at the same timestamp every time, so a rerun overwrites and never
 duplicates. Times are epoch milliseconds. All numbers are floats.
 
+A failed output does not stop the others (#114). When the InfluxDB write or
+the MQTT summary fails, the log has one line for it, and the API, the road
+check and the away charges still get the new result. After a failed write no
+stale row is deleted. After a failed write or summary the reminders wait
+for the next good run.
+
 ## Rules
 
 - **Trip**: one `trip` row of `ioniq_sessions`.

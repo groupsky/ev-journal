@@ -4,7 +4,8 @@ loop (the default): run every EVJ_INTERVAL_SEC seconds, run the plug check
   at EVJ_PLUG_CHECK_AT, the road check EVJ_ROAD_LEAD_MIN before the next
   likely trip when the Xweather key is set, and serve the API on EVJ_API_PORT when
   EVJ_API_TOKEN_FILE is set.
-run: read, recompute everything, write to InfluxDB and MQTT once.
+run: read, recompute everything, write to InfluxDB and MQTT once. Ends with
+  an error code when one of these outputs failed.
 dry-run: read and recompute, print counts per month, what the plug check
   would decide now and the reminders it would send, write nothing.
 import-ovms DIR: read the OVMS daily export zips in DIR and write their
@@ -329,11 +330,35 @@ def _no_fetch(url: str) -> bytes:
     raise RuntimeError("dry-run: cache only")
 
 
-def run(s: Settings) -> Result:
+def error_kind(e: Exception) -> str:
+    """The kind of an error, for the log. Its text can hold an address or,
+    for a broken URL, a password."""
+    if isinstance(cause := getattr(e, "reason", None), Exception):
+        e = cause  # URLError
+    code = getattr(e, "code", None) or getattr(e, "errno", None)
+    return type(e).__name__ + (f" {code}" if isinstance(code, int) else "")
+
+
+def run(s: Settings, got: Callable[[Result], None] = lambda r: None) -> list[str]:
+    """Recompute, then write all outputs. got takes the result before the
+    outputs. A failed output is logged and does not stop the others (#114).
+    Returns the names of the main outputs that failed."""
     r = compute(s)
+    got(r)
+    failed = []
+
+    def output(name: str, write: Callable[[], object]) -> object:
+        try:
+            return write()
+        except Exception as e:
+            print(f"ev-journal: {name} failed: {error_kind(e)}", file=sys.stderr)
+            failed.append(name)
+            return None
+
     db = Influx(s.influx_url, s.influx_db, s.influx_write_user, s.influx_write_password)
     lines = outputs.influx_lines(r)
-    db.write(lines)
+    output("InfluxDB write", lambda: db.write(lines))
+    written = not failed
     if s.mqtt_url:
         from ev_journal import mqtt
 
@@ -348,26 +373,35 @@ def run(s: Settings) -> Result:
         except Exception as e:  # a side output: the summary still goes out
             print(f"ev-journal: no tyres in the summary: {e!r}", file=sys.stderr)
             ty = None
-        mqtt.publish(s.mqtt_url, outputs.summary(r, now, ZoneInfo(s.tz), up, ty))
+        output(
+            "MQTT summary",
+            lambda: mqtt.publish(s.mqtt_url, outputs.summary(r, now, ZoneInfo(s.tz), up, ty)),
+        )
         try:
             publish_home(s)
         except Exception as e:  # a side output: the run goes on
-            print(f"ev-journal: home place publish failed: {e!r}", file=sys.stderr)
+            print(f"ev-journal: home place publish failed: {error_kind(e)}", file=sys.stderr)
         try:
-            send_reminders(s, now)
+            # They could go out again each run when the broker does not confirm
+            # or the disk is full, so they wait for a good run (#114).
+            if not failed:
+                send_reminders(s, now)
         except Exception as e:  # a side output: the run goes on
-            print(f"ev-journal: reminders failed: {e!r}", file=sys.stderr)
-    reader = Influx(s.influx_url, s.influx_db, s.influx_read_user, s.influx_read_password)
-    deleted = cleanup.cleanup(reader, db, r)
+            print(f"ev-journal: reminders failed: {error_kind(e)}", file=sys.stderr)
+    deleted = None
+    if written:  # no old row goes before its new one is there
+        reader = Influx(s.influx_url, s.influx_db, s.influx_read_user, s.influx_read_password)
+        deleted = output("InfluxDB cleanup", lambda: cleanup.cleanup(reader, db, r))
     try:
         feed = away(s, r)
-    except Exception as e:  # the main outputs are written already
+    except Exception as e:  # a side output
         feed = f"failed: {e!r}"
     print(
-        f"ev-journal: {len(r.trips)} trips, {len(r.journeys)} journeys, {len(lines)} rows, "
-        f"{deleted} stale deleted, station feed {feed}"
+        f"ev-journal: {len(r.trips)} trips, {len(r.journeys)} journeys,"
+        f" {len(lines)} rows{'' if written else ' not written'},"
+        f" {'no' if deleted is None else deleted} stale deleted, station feed {feed}"
     )
-    return r
+    return failed
 
 
 _home_lock = threading.Lock()  # the last read of the store is published last
@@ -972,7 +1006,8 @@ def main() -> None:
             copy_store(s.data_dir, Path(tmp))
             dry_run(replace(s, data_dir=Path(tmp)))
     elif cmd == "run":
-        run(s)
+        if failed := run(s):
+            sys.exit(f"ev-journal: failed outputs: {', '.join(failed)}")
     elif cmd == "import-ovms" and len(sys.argv) > 2:
         import_ovms(s, Path(sys.argv[2]))
     elif cmd == "loop":
@@ -999,6 +1034,19 @@ def main() -> None:
             state["road_ids"] = roadids.RoadIds(places.store_path(s.data_dir))
         if s.api_token:
             serve_api(s, state)
+
+        def got(r: Result) -> None:
+            state["stops"] = journey_ends(r)
+            state["journeys"] = [(j.start, j.end) for j in r.journeys]
+            state["advice"] = r.advice
+            state["advice_ctx"] = r.advice_ctx
+            state["fixes"] = journey_fixes(r)
+            state["journey_items"] = [outputs.journey_item(j) for j in r.journeys]
+            state["heating_rows"] = r.heating_rows
+            state["home_charges"] = r.live_charges
+            state["way_rows"] = way_rows(r)
+            state["rhythm"] = r.rhythm
+
         tz, next_run = ZoneInfo(s.tz), 0
         now = int(time.time() * 1000)
         next_check = plugcheck.next_at(now, s.plug_check_at, tz) if s.plug_check_at else None
@@ -1024,17 +1072,7 @@ def main() -> None:
                 continue
             next_run = now + s.interval_sec * 1000
             try:
-                r = run(s)
-                state["stops"] = journey_ends(r)
-                state["journeys"] = [(j.start, j.end) for j in r.journeys]
-                state["advice"] = r.advice
-                state["advice_ctx"] = r.advice_ctx
-                state["fixes"] = journey_fixes(r)
-                state["journey_items"] = [outputs.journey_item(j) for j in r.journeys]
-                state["heating_rows"] = r.heating_rows
-                state["home_charges"] = r.live_charges
-                state["way_rows"] = way_rows(r)
-                state["rhythm"] = r.rhythm
+                run(s, got)
             except Exception as e:  # keep the loop alive; the next run recomputes all
                 print(f"ev-journal: run failed: {e!r}", file=sys.stderr)
     else:
