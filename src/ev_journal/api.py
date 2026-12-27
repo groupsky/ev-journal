@@ -368,7 +368,10 @@ class UsualWay(BaseModel):
 
 
 class NextTrip(BaseModel):
-    found: bool = Field(description="false: no likely trip in the next 7 days; all else null.")
+    found: bool = Field(
+        description="false: no likely trip in the next 7 days, or the car's place is not known; "
+        "all else null."
+    )
     from_: str | None = Field(alias="from", description="Place id: where the car is now.")
     to: str | None = Field(description="Place id.")
     day: str | None = Field(description="Local date of the trip.")
@@ -1342,7 +1345,8 @@ def create_app(
     def get_next_trip(min_sure: float = Query(ways.MIN_SURE, ge=0, le=1)):
         """The next likely departure from where the car is now, from the
         calendar rhythm the forecast finds, with its usual way. found is
-        false when no trip starts on min_sure of the matching past days."""
+        false when no trip starts on min_sure of the matching past days, or
+        when the place where the car is now is not known."""
         return ways.next_trip(way_rows(), rhythm(), tz, store.now_ms(), min_sure)
 
     @r.get("/road-check", response_model=RoadCheck, responses=nf)
