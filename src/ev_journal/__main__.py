@@ -16,6 +16,7 @@ import-ovms DIR: read the OVMS daily export zips in DIR and write their
 """
 
 import bisect
+import logging
 import shutil
 import statistics
 import sys
@@ -680,6 +681,16 @@ def proxy_routes(s: Settings, origin, destination, departure_ms, fetch=roadcheck
     return proxy.routes(client, s.routes_key, origin, destination, departure_ms)
 
 
+def no_query(record: logging.LogRecord) -> bool:
+    """A filter for uvicorn's access log: the path without the query string.
+    A line in a form that is not known is dropped."""
+    if not (isinstance(record.args, tuple) and len(record.args) == 5):
+        return False
+    client, method, path, version, status = record.args
+    record.args = (client, method, str(path).partition("?")[0], version, status)
+    return True
+
+
 def serve_api(s: Settings, state: dict) -> None:
     import uvicorn
 
@@ -736,7 +747,9 @@ def serve_api(s: Settings, state: dict) -> None:
         speed_days=speed_series.days,
         home_charges=lambda: state["home_charges"],
     )
-    server = uvicorn.Server(uvicorn.Config(app, host=s.api_host, port=s.api_port))
+    config = uvicorn.Config(app, host=s.api_host, port=s.api_port, ws="none")
+    logging.getLogger("uvicorn.access").addFilter(no_query)  # after Config sets up the logs
+    server = uvicorn.Server(config)
     thread = threading.Thread(target=server.run, daemon=True)
     thread.start()
     for _ in range(100):

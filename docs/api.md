@@ -12,7 +12,11 @@ only on the private network.
 
 Every request needs `Authorization: Bearer <token>`. The token is the content
 of `EVJ_API_TOKEN_FILE`, outside the repo (or the car token below). A
-missing or wrong token gets `401`.
+missing or wrong token gets `401`, on every path and before the body is read.
+The API serves no `/docs`, `/redoc` or `/openapi.json`.
+
+The access log has the method, the path and the status of each call. No log
+line holds a query string.
 
 **The car token** is the content of `EVJ_CAR_TOKEN_FILE` (optional). It may
 call only the proxy (`POST /proxy/road`, `POST /proxy/routes`) and these

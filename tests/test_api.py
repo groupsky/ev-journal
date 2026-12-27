@@ -1,18 +1,25 @@
+import asyncio
 import http.client
 import json
+import logging
+import socket
 import sqlite3
 import time
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from zoneinfo import ZoneInfo
 
 import pytest
 from conftest import SPEC, TOKEN, CheckedClient
 from fastapi import Depends
+from fastapi.testclient import TestClient
 from week import PLACES, ms, week
 
+from ev_journal import __main__ as main
 from ev_journal import api, places
 from ev_journal.api import create_app, openapi
 from ev_journal.journeys import build
+from ev_journal.settings import Settings
 
 UTC = ZoneInfo("UTC")
 LAKE = {"name": "Test Lake", "lat": 0.7, "lon": -0.2, "kind": "other", "aliases": ["lake"]}
@@ -455,3 +462,62 @@ def test_db_connection_closes_in_another_thread(monkeypatch, data_dir):
         closer.submit(gen.close).result()
     with pytest.raises(sqlite3.ProgrammingError, match="closed"):
         conn.execute("SELECT 1")
+
+
+PAGES = ["/docs", "/redoc", "/openapi.json"]
+
+
+@pytest.mark.parametrize("path", ["/places", "/proxy/road", "/x", *PAGES])
+@pytest.mark.parametrize("token", [None, "wrong"])
+def test_no_token_is_401_before_the_body_is_read(client, path, token):
+    sent = []
+
+    async def receive():
+        raise AssertionError("the body was read")
+
+    async def send(message):
+        sent.append(message)
+
+    headers = [(b"content-type", b"application/json")]
+    if token:
+        headers.append((b"authorization", f"Bearer {token}".encode()))
+    scope = {"type": "http", "method": "POST", "path": path, "headers": headers}
+    scope |= {"query_string": b"", "http_version": "1.1", "scheme": "http"}
+    asyncio.run(client.app(scope, receive, send))
+    assert sent[0]["status"] == 401
+    assert json.loads(sent[1]["body"]) == {"detail": "missing or wrong token"}
+
+
+def test_the_api_serves_no_pages_of_its_own(client):
+    plain = TestClient(client.app)
+    plain.headers["Authorization"] = f"Bearer {TOKEN}"
+    assert plain.get("/places").status_code == 200
+    for path in PAGES:
+        assert plain.get(path).status_code == 404
+
+
+def test_no_query_string_in_the_access_log(data_dir, tmp_path, capfd):
+    (tmp_path / "tok").write_text(TOKEN)
+    with socket.socket() as k:
+        k.bind(("127.0.0.1", 0))
+        port = k.getsockname()[1]
+    env = {"EVJ_DATA_DIR": str(data_dir), "EVJ_API_HOST": "127.0.0.1"}
+    env |= {"EVJ_API_PORT": str(port), "EVJ_API_TOKEN_FILE": str(tmp_path / "tok")}
+    main.serve_api(Settings.from_env(env), {"way_rows": [], "rhythm": None})
+    call = urllib.request.Request(f"http://127.0.0.1:{port}/next-trip?min_sure=0.123456")
+    call.add_header("Authorization", f"Bearer {TOKEN}")
+    with urllib.request.urlopen(call, timeout=10) as r:
+        assert r.status == 200
+    out = ""
+    for _ in range(50):  # the server writes the line in its own thread
+        out += "".join(capfd.readouterr())
+        if "GET /next-trip" in out:
+            break
+        time.sleep(0.05)
+    assert '"GET /next-trip HTTP/1.1" 200' in out
+    assert "0.123456" not in out and "?" not in out
+
+
+def test_an_access_line_in_another_form_is_dropped():
+    line = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, "GET /x?a=1", None, None)
+    assert not main.no_query(line)
