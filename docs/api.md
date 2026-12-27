@@ -526,7 +526,11 @@ gets `422`. Rules: [design.md](design.md#tyre-readings-by-day).
 `GET /advice`: tomorrow's forecast and charging advice from the last
 recompute, the same object as `advice` in the MQTT summary
 ([forecast.md](forecast.md)). `404` before the first recompute, or when
-there is no forecast (too little history, or no SoC known).
+there is no forecast (too little history, or no SoC known). Also `404`, with
+and without parameters, when the advice is not for the next morning: `day`
+must be tomorrow after 12:00 local time, and today before it. So after 12:00
+the answer is `404` until the next recompute, and it stays `404` while the
+recomputes fail. A `404` means "not known", never "no charge needed".
 When the car charges now, `charging_now`, `now_level`, `now_since`,
 `reach_zone_end` and `reach_departure` tell the running charge
 ([forecast.md](forecast.md#a-charge-that-runs-now)).

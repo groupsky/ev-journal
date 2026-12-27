@@ -1,11 +1,12 @@
 import random
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
+from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from ev_journal import forecast
+from ev_journal import api, forecast
 from ev_journal.forecast import advise, backtest, day_type, message, night_zone, plan
 from ev_journal.homecharge import HomeCharge
 from ev_journal.journeys import Journey, Result, Trip
@@ -168,7 +169,14 @@ def test_official_holidays():
     assert date(2026, 12, 25) in hols
 
 
-def test_api(client, advice):
+def clock(monkeypatch, *now):
+    """The API's clock shows this time (UTC)."""
+    t = datetime(*now, tzinfo=UTC)
+    monkeypatch.setattr(api, "datetime", SimpleNamespace(now=lambda tz=None: t))
+
+
+def test_api(client, advice, monkeypatch):
+    clock(monkeypatch, 2026, 2, 2, 20)
     assert client.get("/advice").status_code == 404
     r = result(28, 5.0)
     now = int(at(date(2026, 2, 2), 20).timestamp() * 1000)
@@ -494,7 +502,8 @@ def test_a_second_return_home_gives_a_new_answer():
     assert second["computed_at"] == later.isoformat() != first["computed_at"]
 
 
-def test_api_on_request(client, advice):
+def test_api_on_request(client, advice, monkeypatch):
+    clock(monkeypatch, 2026, 2, 2, 20)
     assert client.get("/advice?soc=30&km_home=10").status_code == 404
     r = driven()
     advice["value"] = plan(r, UTC, ms(at(date(2026, 2, 2), 20)), 60.0, KPP, set())
@@ -508,6 +517,35 @@ def test_api_on_request(client, advice):
     assert client.get("/advice?soc=101").status_code == 422
     assert client.get("/advice?km_home=-1").status_code == 422
     assert client.get("/advice?km_home=0").json()["soc_arrival"] == 60.0
+
+
+@pytest.mark.parametrize("query", ["", "?soc=35", "?km_home=0"])
+@pytest.mark.parametrize(
+    ("run", "now", "status"),
+    [
+        ((2027, 1, 31, 11, 50), (2027, 1, 31, 11, 59), 200),
+        ((2027, 1, 31, 11, 50), (2027, 1, 31, 12, 0), 404),  # until the next run
+        ((2027, 1, 31, 11, 50), (2027, 1, 31, 20, 0), 404),  # the runs fail
+        ((2027, 1, 31, 23, 50), (2027, 2, 1, 0, 10), 200),  # just after midnight
+        ((2027, 1, 31, 23, 50), (2027, 2, 2, 0, 10), 404),
+    ],
+)
+def test_advice_for_a_past_morning_is_not_served(
+    client, advice, monkeypatch, run, now, status, query
+):
+    trips = []
+    for i in range(60, 0, -1):
+        d = date(2027, 1, 31) - timedelta(days=i)
+        kwh = 14.0 if d.weekday() < 5 else 2.0
+        t = ms(at(d, 8))
+        trips.append(Trip(start=t, end=t + 3_600_000, kwh=kwh, km=50.0))
+    r = Result(trips, [], [], [])
+    made = ms(datetime(*run, tzinfo=UTC))
+    advice["value"] = plan(r, UTC, made, 40.0, 0.305, set(), "07:30")
+    advice["ctx"] = r.advice_ctx
+    clock(monkeypatch, *now)
+    got = client.get("/advice" + query)
+    assert got.status_code == status, got.text
 
 
 def _night(meter_kwh, battery_kwh, hours):
