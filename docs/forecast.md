@@ -164,14 +164,14 @@ the input that would catch those.
 ### Temperature: tried, left out
 
 [#19](https://github.com/groupsky/ev-journal/issues/19). The cold does cost
-energy: at a morning (06–09 h) below 5 °C the car uses about 40–50 % more
+energy: with a morning (06–09 h) between −5 and 5 °C the car uses about 40–50 % more
 kWh/100 km than above 10 °C. But a temperature term does not make the forecast better.
 
 Tried on real data to 2026-12-26, the last 91 days, walk-forward, 31 of them
 with a morning below 5 °C and 16 below 0 °C. The term learns kWh per km =
 a + b × (degrees below a limit) from the days before, and scales each day of
 the pool from its morning temperature to that of the forecast day. It got the
-**measured** morning temperature, so a real weather forecast can only do worse.
+**measured** morning temperature, so a weather forecast, which is less exact, should do no better.
 
 | term | bad day covers | normal-day error | mean over-forecast |
 |---|---|---|---|
