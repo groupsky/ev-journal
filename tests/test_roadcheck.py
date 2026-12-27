@@ -662,6 +662,13 @@ def test_a_missing_value_that_could_hide_a_warning_is_not_green(missing, air, le
     assert rc.estimate(hourly, NOW / 1000, rc.Rules()) == (level, [])
 
 
+def test_missing_rain_in_the_hour_of_the_pass_is_not_green():
+    hourly = meteo(-3, -9, 0, 9000)["hourly"]
+    hourly["precipitation"][25] = None
+    assert rc.estimate(hourly, NOW / 1000 + 60, rc.Rules()) == (None, [])
+    assert rc.estimate(hourly, NOW / 1000, rc.Rules()) == ("GREEN", [])
+
+
 def test_a_warning_stays_when_another_value_is_missing():
     hourly = meteo(-1, -9, 2.0, 150)["hourly"]
     hourly["precipitation"][25] = None  # the hour of the pass; it rained before
@@ -690,6 +697,8 @@ def test_a_road_period_without_a_level_gets_the_estimate(index):
         ({0: 0}, 61, "YELLOW", "estimate"),  # a GREEN step far before the pass
         ({0: 2}, 61, "RED", "road"),  # a warning stays
         ({0: None, 15: 2}, 5, "RED", "road"),  # no level, then RED
+        ({0: None, 60: 0}, 0, "YELLOW", "estimate"),  # GREEN does not fill the gap
+        ({-45: 0, 0: None, 50: 2}, 0, "RED", "road"),
         ({0: 0}, -300, "GREEN", "road"),  # a pass in the past: the road data of now
         ({-10: 2, 5: 0}, -5, "RED", "road"),  # 5 minutes ago
     ],

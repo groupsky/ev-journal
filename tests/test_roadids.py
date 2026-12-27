@@ -500,3 +500,30 @@ def test_the_proxy_and_the_road_check_share_the_links(tmp_path, monkeypatch):
     assert [len(c) for c in x.paid()] == [2]
     cli.proxy_road(s, state, [(0.1, 0.2, NOW)], x)
     assert x.paid() == []
+
+
+def test_points_that_share_a_road_keep_a_missing_level_and_a_warning():
+    """One paid point; the others read its timeline by the same rules (#112)."""
+    ids, x = RoadIds(), Xweather(lambda lat: "a")
+    ask(x, ids, points(3))
+    x.paid()
+
+    def steps(levels):
+        def fetch(url, body=None):
+            headers, data = x(url, body)
+            if not url.startswith(rc.OPEN_METEO):
+                data["response"][0]["properties"]["response"][0]["periods"] = [
+                    {"timestamp": NOW // 1000 + m * 60, "summaryIndex": v}
+                    for m, v in levels.items()
+                ]
+            return headers, data
+
+        return fetch
+
+    later = NOW + 20 * MIN  # the timelines of the first call are too old
+    out = ask(steps({20: None, 80: 0}), ids, points(3, t0=later), now=later)
+    assert [p["source"] for p in out["points"]] == ["estimate"] * 3
+    assert x.paid() == [[0.1]]
+    later = NOW + 40 * MIN
+    out = ask(steps({30: 2, 45: 0}), ids, points(3, t0=later - 5 * MIN), now=later)
+    assert [p["level"] for p in out["points"]] == ["RED"] * 3  # passed 5 to 3 minutes ago

@@ -250,9 +250,11 @@ No check when no trip is likely or the trip has no usual way.
   `skipped` has `"summary: failed"` (those points get the estimate) or
   `"detail: failed"` (no `what`). When the summary call fails and no point
   has an answer yet, the whole check fails (`502` from the proxy).
-- A road data period without a level does not count, and a GREEN one only
-  within 1 hour of the pass (of now, for a pass in the past). A point with no
-  period left gets the estimate.
+- The road data period nearest to the pass counts. When it has no level, only
+  a YELLOW or RED period within 1 hour counts instead. A GREEN period more
+  than 1 hour from the pass does not count (for a pass in the past: from the
+  time between the pass and now). A point with no period left gets the
+  estimate.
 - **A point can be not known** (#112). This is so when it has no road data and
   - the Open-Meteo call fails,
   - the answer has no hour that covers the pass (also a pass before its first

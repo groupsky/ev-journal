@@ -195,10 +195,13 @@ def _level(period: dict | None) -> int | None:
 
 
 def _passed(periods: list, at_s: float, now_s: float) -> dict | None:
-    """The period for a pass at at_s, the nearest one. A GREEN period does
-    not count when it is over an hour from the pass (for a pass in the past:
-    from the time between the pass and now). A warning always does."""
+    """The summary period for a pass at at_s, the nearest one (#112). When it
+    has no level, only a warning within an hour of the pass counts. A GREEN
+    one does not count when it is over an hour from the pass (for a pass in
+    the past: from the time between the pass and now); a warning does."""
     p = _nearest(periods, at_s)
+    if p is not None and _level(p) is None:
+        return _nearest([q for q in periods if _level(q)], at_s, HOUR_S)
     if p is None or _level(p) != 0:
         return p
     near = at_s - HOUR_S <= p.get("timestamp", 0) <= max(at_s, now_s) + HOUR_S
@@ -258,13 +261,16 @@ def _ask(
     asked = {i for i, fid in known.items() if fid == NO_DATA}  # answered: no road data
     got: dict[int, tuple[str | None, dict | None]] = {i: (None, None) for i in asked}
 
+    def pick(periods: list, at_s: float) -> dict | None:
+        return _nearest(periods, at_s) if path else _passed(periods, at_s, now_ms / 1000)
+
     def share() -> None:
         for i, fid in known.items():
             if i not in got and fid is not None:
                 at_s = max(times[i], now_ms) / 1000  # no forecast for the past
-                p = _nearest(ids.timeline(path, fid, at_s, now_ms), at_s, SHARE_S)
-                if p:
-                    got[i] = (fid, p)
+                periods = ids.timeline(path, fid, at_s, now_ms)
+                if _nearest(periods, at_s, SHARE_S):
+                    got[i] = (fid, pick(periods, times[i] / 1000))
 
     share()
     # The first point of an id asks for all: its timeline starts at its own time.
@@ -288,9 +294,7 @@ def _ask(
         for k, i in enumerate(ask):
             feature = answers.get(str(k), {})
             fid, periods = _forecast(feature)
-            if not path:  # a summary period without a level says nothing (#112)
-                periods = [p for p in periods if _level(p) is not None]
-            got[i] = (fid, _passed(periods, times[i] / 1000, now_ms / 1000))
+            got[i] = (fid, pick(periods, times[i] / 1000))
             if fid is not None:
                 start_s = now_ms / 1000 + _from(times[i], now_ms) * 60
                 ids.keep(path, fid, start_s, periods, now_ms)
