@@ -651,6 +651,7 @@ def plan(
         "night_temp_c": None if temp_c is None else round(temp_c, 1),
         **running_json(a),
         "message": message(f, soc_now, a, preheat_off, disp=disp),
+        "made_at": local.isoformat(timespec="seconds"),  # stays in on_request (#128)
         "effects": [
             {"key": k, "value": v[1], "effect_kwh": round(e, 1)}
             for k, v, e in zip(keys, m.values(day, f.day_type), effects, strict=True)
@@ -697,6 +698,11 @@ def advice_day(local: datetime) -> date:
     """The day an advice made at this local time is for: after 12:00
     tomorrow, before it today."""
     return (local + timedelta(hours=12)).date()
+
+
+def advice_age_s(advice: dict, now: datetime) -> float:
+    """Seconds since the recompute that made this advice (#128)."""
+    return (now - datetime.fromisoformat(advice["made_at"])).total_seconds()
 
 
 def on_request(ctx: dict, soc: float | None, km_home: float | None, now: datetime) -> dict:

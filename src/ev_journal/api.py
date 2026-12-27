@@ -125,6 +125,7 @@ class Advice(BaseModel):
     reach_zone_end: float | None = None
     reach_departure: float | None = None
     computed_at: str | None = None
+    made_at: str  # when the recompute made the forecast, with the last SoC known then (#128)
 
 
 class PlaceIn(BaseModel):
@@ -842,6 +843,7 @@ def create_app(
     tyre_days: Callable[[date, date], dict[str, dict]] = lambda _a, _b: {},
     speed_days: Callable[[date, date], dict[str, dict]] = lambda _a, _b: {},
     home_charges: Callable[[], list[homecharge.HomeCharge]] = list,
+    advice_max_age_s: float = 3600,
 ) -> FastAPI:
     """stops gives the (t, lat, lon) of journey ends from the last recompute,
     journeys the (start, end) of each journey, advice the last advice,
@@ -862,7 +864,8 @@ def create_app(
     the proxy calls per token (#70). tyre_days gives the tyre readings per
     day (tyredays.summarize, #101). home_charges gives the home charges of
     the last recompute, for the capacity (#100). speed_days gives the steady
-    km and kWh per day and speed band (consumption.summarize, #97)."""
+    km and kWh per day and speed band (consumption.summarize, #97).
+    advice_max_age_s: an older advice is not served without soc (#128)."""
     tyre_rules = tyre_rules or tyres.Rules()
 
     def db():
@@ -1578,16 +1581,24 @@ def create_app(
                 raise Fail(404, "no advice for the next morning yet")
             return a
 
+        def fresh(a: dict) -> dict:
+            """While the runs fail, the SoC of the last good one gets old (#128)."""
+            if forecast.advice_age_s(a, now) > advice_max_age_s:
+                raise Fail(404, "the advice is too old: no good recompute since it was made")
+            return a
+
         if soc is not None or km_home is not None:
             ctx = advice_ctx()  # one read: the advice and its inputs match
             if ctx is None:
                 raise Fail(404, "no advice yet")
-            current(ctx["advice"])
+            a = current(ctx["advice"])
+            if soc is None:
+                fresh(a)
             return forecast.on_request(ctx, soc, km_home, now)
         a = advice()
         if a is None:
             raise Fail(404, "no advice yet")
-        return current(a)
+        return fresh(current(a))
 
     app.include_router(r)
     return app

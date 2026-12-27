@@ -126,3 +126,20 @@ def test_error_kind_has_no_text():
         "ConnectionRefusedError 111"
     )
     assert cli.error_kind(HTTPError(URL, 503, text, {}, None)) == "HTTPError 503"
+
+
+@pytest.mark.parametrize(("interval", "max_age"), [(900, 3600), (7200, 21_600)])
+def test_the_api_gets_the_age_limit_of_the_advice(monkeypatch, tmp_path, interval, max_age):
+    from ev_journal import api
+
+    class Stop(Exception):
+        pass
+
+    def create(*_a, **kw):
+        assert kw["advice_max_age_s"] == max_age
+        raise Stop
+
+    monkeypatch.setattr(api, "create_app", create)
+    s = Settings.from_env({"EVJ_DATA_DIR": str(tmp_path), "EVJ_INTERVAL_SEC": str(interval)})
+    with pytest.raises(Stop):
+        cli.serve_api(s, {})
