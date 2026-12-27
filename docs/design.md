@@ -187,14 +187,14 @@ The car app draws battery health trends from `/health/daily` and
     ([#103](https://github.com/groupsky/ev-journal/issues/103)), and stay:
     - 157 days (98 %) have a pair within 10 s; 92 % of all display readings
       have one. `_high` has a value on 99 days (61 %) and `_low` on 74 (46 %),
-      each on 3 days or more in every month. Inside a band of 10 BMS % 80 % of the gaps lie
-      within 0.5 of the median, so the days can be compared.
+      each on 3 days or more in every month. Inside a band of 10 BMS % nearly
+      all gaps lie within 0.5 of the median, so the days can be compared.
     - 157 days have 5 or more full sets at low current, and 151 (94 %) have 5
       or more that tell cells apart. A cell stands out on 59 of these (39 %):
-      each time the share is 0.5 or more, and the lead of 0.1 decides. It is the same cell on 58 of the 59, so
-      the limits do not name cells by chance. The range of a set is one
-      step of 20 mV on every one of these days: the cell reads lowest most often, but
-      this does not show a weak cell.
+      the share is over 0.5 on all days, so the lead of 0.1 decides. It is the
+      same cell on 58 of the 59, so the limits do not name cells by chance. But the median range of
+      these sets is one step of 20 mV on every day: the cell reads lowest most
+      often, and this does not show that it is weak.
   - `aux_12v_rest` is always `null`, and so is `aux_12v_night_drop`, the
     resting value in the evening − the one in the next morning
     ([#102](https://github.com/groupsky/ev-journal/issues/102)): **no
@@ -224,9 +224,9 @@ The car app draws battery health trends from `/health/daily` and
     the 6 months 2026-07 to 2026-12 gave 30.3, 30.4, 30.4, 30.9, 31.2 and
     31.9 kWh, with no known change of the battery. It rises as it gets colder,
     so compare a month with the same month of another year. 9–23 charges a
-    month count (77 % of all home charges). Inside a month 80 % of them lie within −2 to +2 % of the
-    median in 2026-08 to 2026-10, and within −4 to +8 % in the two cold months. The
-    limits stay.
+    month count (77 % of all home charges). Inside a month 80 % of
+    them lie within 2 % of the median in 2026-08 to 2026-10, and from −4 to
+    +8 % in the other three. The limits stay.
   - It is kWh for 0 to 100 BMS %, not what the driver can use: the display %
     has another scale. The number moves with temperature and with the power
     of the charge. Away charges and the OVMS charges are left out: fast
@@ -259,12 +259,12 @@ outside temperature and the speed do to kWh/100 km.
   table `journey_temps`. When a read fails, that journey is `null` and
   is read again on the next run. After 3 failed reads a run reads no more.
 - **kWh/100 km by speed** (`/consumption/speed`), from the `bms/2101` frames
-  above 3 km/h: `speed_kph`, and the battery power `hv_a` × `hv_v` (above 0
+  `speed_kph` and the battery power `hv_a` × `hv_v` (above 0
   is out of the battery).
-  - The frames are cut into pieces of 10 s or a bit more. They come about one
-    each 1.5 s, but with regular holes of 12–15 s. A gap of over **15 s** ends
-    a piece without counting it. A stop shorter than that is not seen. No
-    piece goes over midnight.
+  - The frames above 3 km/h are cut into pieces of 10 to 25 s. The frames come
+    about one each 1.5 s, but with regular holes of 12–15 s. A gap of over
+    **15 s**, or a frame at 3 km/h or less, ends a piece without counting it.
+    A short stop inside a hole is not seen. No piece goes over midnight.
   - **Steady:** a piece counts when its highest and lowest speed are at most
     5 km/h apart and it ends at most 2 km/h from where it began (one step of
     the value is 1.6 km/h). So speeding up and braking stay out. A slower
@@ -279,13 +279,14 @@ outside temperature and the speed do to kWh/100 km.
     ([#103](https://github.com/groupsky/ev-journal/issues/103)). The first
     limit for a gap, 5 s, was wrong: 58 % of the driven km lie in longer gaps,
     39 % in the regular holes. With 5 s, 8–18 % of a month's km counted as
-    steady, and 7 bands had 5 km in the middle month. With 15 s it is 27–35 %
-    and 10–11 bands.
-    Test of the longer gap: 4,800 windows of 12.5–15 s with all their frames,
-    read once in full and once from the two ends only. From the ends, the
-    kWh/100 km are the same within 2 % in each band of 20 km/h from 40 km/h
-    up, 3–4 % too high at 20–40 km/h and 10 % too high below 20 km/h, where a
-    third of the windows is not steady inside.
+    steady; with 15 s it is 27–35 %. A month has 5 km in 5–9 bands with 5 s,
+    and in 7–13 with 15 s.
+    Test of the longer gap: 4,800 windows of 12.5–15 s with all their frames
+    and the same speed at both ends, summed once in full and once from the
+    two ends only. From the ends, the kWh/100 km of all windows of a 20 km/h
+    band together are the same within 2 % from 40 km/h up. They are 3–4 % too
+    high at 20–40 km/h and 10 % too high below 20 km/h, where a third of the
+    windows is not steady inside. So read the slowest bands as rough.
   - The km and kWh per day and band are kept like the
     [health series](#health-series). A request takes at most 400 days.
 

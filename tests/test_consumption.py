@@ -223,7 +223,7 @@ def test_gaps_and_wrong_frames():
 
 def test_the_regular_holes_in_the_log_count():
     """While the logger reads the other groups there is no bms/2101 frame for
-    12-15 s, again and again; over half of the km are in such holes (#103)."""
+    12-15 s, again and again (#103)."""
     fr = [r for r in frames(T0, 30, 90.0, 18.0) if (r["time"] - T0) % 21_000 <= 6_000]
     assert max(b["time"] - a["time"] for a, b in zip(fr, fr[1:], strict=False)) == 15_000
     (row,) = speed_table(summarize(fr, UTC))
@@ -233,13 +233,22 @@ def test_the_regular_holes_in_the_log_count():
     assert sum(km for _t, km, _kwh, _v in pieces(late)) < 5
 
 
+def test_a_short_stop_ends_a_piece():
+    """9 s at 6 km/h, then 12 s standing, again and again: no steady driving."""
+    fr = frames(T0, 30, lambda s: 6.0 if s % 21 <= 9 else 0.0, 1.0)
+    assert pieces(fr) == []
+    for r in fr:  # a stop is a stop, also without a good voltage
+        r["hv_v"] = 350.0 if r["speed_kph"] else None
+    assert pieces(fr) == []
+
+
 class FakeDb:
     def __init__(self):
         self.asked = 0
 
     def query(self, q: str) -> list[dict]:
         self.asked += 1
-        assert "'bms/2101'" in q and "speed_kph > 3" in q
+        assert "'bms/2101'" in q and "speed_kph >" not in q  # the stops too
         a, b = (int(x.split("ms")[0]) for x in q.split("time >= ")[1].split(" AND time < "))
         return [r for r in frames(T0, 30, 90.0, 18.0) if a <= r["time"] < b]
 
