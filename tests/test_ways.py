@@ -114,3 +114,33 @@ def test_no_next_trip():
     t = ways.next_trip(rare, RHYTHM, UTC, now)
     assert not t["found"] and t["start"] is None and t["way"] is None
     assert ways.next_trip(rare, RHYTHM, UTC, now, min_sure=0)["found"]  # no empty window
+
+
+def evening(*ends: tuple[str | None, str | None], not_me: bool = False) -> list[dict]:
+    """commute(), but the last trip home (Friday 2026-01-09, 17:00) is
+    replaced by these journeys, one per hour from 17:00."""
+    rows = commute()[:-1]
+    for i, (frm, to) in enumerate(ends):
+        start = ms(2026, 1, 9, 17 + i, 0)
+        rows.append(row(0, track(0.0), frm, to) | {"start": start, "not_me": not_me})
+    return rows
+
+
+def test_next_trip_after_a_stop_at_a_place_without_a_name():
+    """Work, a stop with no saved place, then home: the car is at home."""
+    rows = evening(("work", None), (None, "home"))
+    t = ways.next_trip(rows, RHYTHM, UTC, ms(2026, 1, 12, 6, 0))
+    assert (t["from"], t["to"], t["day"]) == ("home", "work", "2026-01-12")
+
+
+def test_no_next_trip_from_a_place_without_a_name():
+    now = ms(2026, 1, 12, 6, 0)
+    t = ways.next_trip(evening(("work", None)), RHYTHM, UTC, now)
+    assert not t["found"] and t["from"] is None and t["way"] is None
+
+
+def test_next_trip_after_a_not_me_journey_starts_where_it_ended():
+    t = ways.next_trip(evening(("work", "home"), not_me=True), RHYTHM, UTC, ms(2026, 1, 12, 6, 0))
+    assert (t["from"], t["to"]) == ("home", "work")
+    # It still does not count as a usual trip.
+    assert t["pool_days"] == 20 and t["way"]["support"] == 25

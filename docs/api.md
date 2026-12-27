@@ -168,7 +168,10 @@ one place to another, learned from the journey tracks of the last recompute.
   `404`.
 
 `GET /next-trip` gives the next likely departure from where the car is now
-(the end place of the last journey).
+(the end place of the last journey, also of one marked "not me" or one that
+started at a place without a name). When the last journey ended at a place
+without a name, the car's place is not known: `found` is `false`, and there is
+no road check.
 
 - For each day from today, up to 7 days, the pool is the past days the
   forecast learns from for that day: the same kind (workday or off day) and
@@ -180,8 +183,9 @@ one place to another, learned from the journey tracks of the last recompute.
   trip's first start time on those days, in local time. The first window
   that has not ended wins.
 - `way` is the trip's usual way as above, or `null` when it is not found.
-- Journeys marked "not me" do not count. With no likely trip, or before the
-  first forecast, `found` is `false` and the other fields are `null`.
+- Journeys marked "not me", and those with a start or an end without a name,
+  do not count for the pool. With no likely trip, or before the first
+  forecast, `found` is `false` and the other fields are `null`.
 
 ## Road check
 

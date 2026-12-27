@@ -160,16 +160,17 @@ def next_trip(
     starts on at least min_sure of the pool days. Its window is the 25th to
     75th percentile of its first start time on those days. The first window
     that has not ended wins. rows as in usual_way, with "not_me"; those
-    journeys and journeys without both places do not count."""
+    journeys and journeys without both places do not count for the pool, but
+    the car is where the newest journey of all ended (#111)."""
     none = {"found": False, "from": None, "to": None, "day": None, "day_type": None}
     none |= {"start": None, "end": None, "sure": None, "pool_days": 0, "way": None}
-    js = sorted(
-        (r for r in rows if not r.get("not_me") and r["from"] and r["to"] and r["start"] <= now),
-        key=lambda r: r["start"],
-    )
+    past = sorted((r for r in rows if r["start"] <= now), key=lambda r: r["start"])
+    js = [r for r in past if not r.get("not_me") and r["from"] and r["to"]]
     if not js or rhythm is None:
         return none
-    at = js[-1]["to"]  # where the car is now
+    at = past[-1]["to"]  # where the car is now
+    if at is None:  # at a place without a name: no guess
+        return none
     local = _local(now, tz)
     today, first = local.date(), _local(js[0]["start"], tz).date()
     starts: dict[tuple[str, str], dict[date, int]] = {}  # first start per pair and day, minutes
