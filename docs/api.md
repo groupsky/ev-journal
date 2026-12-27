@@ -229,7 +229,11 @@ No check when no trip is likely or the trip has no usual way.
   `EVJ_ROAD_*` rules of the README: ice from the air temperature,
   precipitation and dew point; fog from the visibility. The precipitation of
   the whole clock hour in which the car passes counts too, also when it falls
-  just after the car (#110). The car app uses the
+  just after the car (#110). The air temperature, the dew point and the
+  visibility are values at the full hour. When the car passes between two full
+  hours, the worse of the two counts, each on its own (#122): the colder air,
+  the smaller gap between air and dew point, the lower visibility. A pass
+  exactly on the hour uses only that hour. The car app uses the
   same first rules: keep them in step when one side changes.
 - The proxy and scheduled check share each key's quota across restarts.
   Set one file path in each of `EVJ_XWEATHER_ID_FILE` and
@@ -270,7 +274,8 @@ No check when no trip is likely or the trip has no usual way.
     or after its last hour), or
   - a value is missing that could hide ice or fog: the air temperature, the
     visibility, or, at `EVJ_ROAD_ICE_YELLOW_C` or colder, the dew point or the
-    precipitation.
+    precipitation. Between two full hours this is so when it is missing at
+    one of them.
 
   A warning from the values that are there always stays.
 - A point that is not known has no level and is in no count and not in `items`,

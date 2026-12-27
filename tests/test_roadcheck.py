@@ -182,6 +182,50 @@ def test_a_pass_on_the_hour_does_not_read_the_next_hour():
     assert rc.estimate(hourly, hour - 1, rc.Rules())[0] == "GREEN"  # not two hours ahead
 
 
+def test_colder_air_at_the_next_hour_counts():
+    """3 °C at the full hour, -1 °C at the next one, 2 mm between them (#122)."""
+    hourly = meteo(3, -5, 0, 9000)["hourly"]
+    hour = hourly["time"][30]
+    hourly["temperature_2m"][31] = -1
+    hourly["precipitation"][31] = 2.0
+    assert rc.estimate(hourly, hour + 50 * 60, rc.Rules()) == ("RED", ["ice"])
+
+
+def test_the_worse_of_the_two_hours_around_the_pass_counts():
+    def level(name, before, after, air=1):
+        hourly = meteo(air, -9, 0, 9000)["hourly"]
+        hourly[name][30:32] = [before, after]
+        return rc.estimate(hourly, hourly["time"][30] + 1800, rc.Rules())
+
+    for dews in ((0.5, -9), (-9, 0.5)):
+        assert level("dew_point_2m", *dews) == ("YELLOW", ["ice"])
+    for fogs in ((150, 9000), (9000, 150)):
+        assert level("visibility", *fogs) == ("RED", ["fog"])
+    assert level("dew_point_2m", -9, -9) == ("GREEN", [])
+
+
+def test_a_pass_on_the_hour_uses_only_that_hour():
+    hourly = meteo(3, -9, 0, 9000)["hourly"]
+    hour = hourly["time"][30]
+    for k in (29, 31):
+        hourly["temperature_2m"][k] = hourly["dew_point_2m"][k] = -1
+        hourly["visibility"][k] = 150
+    hourly["precipitation"][31] = 2.0
+    assert rc.estimate(hourly, hour, rc.Rules()) == ("GREEN", [])
+    assert rc.estimate(hourly, hour + 1, rc.Rules()) == ("RED", ["ice", "fog"])
+
+
+def test_a_missing_value_at_the_next_hour_is_not_green():
+    for name in ("temperature_2m", "dew_point_2m", "visibility"):
+        hourly = meteo(1, -9, 0, 9000)["hourly"]
+        hourly[name][31] = None
+        assert rc.estimate(hourly, hourly["time"][30] + 60, rc.Rules()) == (None, [])
+        assert rc.estimate(hourly, hourly["time"][30], rc.Rules()) == ("GREEN", [])
+    # After the last hour the next one is not known.
+    hourly = meteo(8, -9, 0, 9000)["hourly"]
+    assert rc.estimate(hourly, hourly["time"][-1] + 60, rc.Rules()) == (None, [])
+
+
 def test_only_detail_respects_the_reserve():
     fake = Fake([])
     out = rc.check(LINE, START, NOW, client(fake), UTC, reserve=1000, quota_left=5)
