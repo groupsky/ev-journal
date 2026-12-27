@@ -559,8 +559,8 @@ and without parameters, when the advice is not for the next morning: `day`
 must be tomorrow after 12:00 local time, and today before it. So after 12:00
 the answer is `404` until the next good recompute.
 
-`made_at` (local ISO time) is when the recompute made the forecast and read
-the car's SoC. A recompute runs every `EVJ_INTERVAL_SEC`; when they fail, the
+`made_at` (local ISO time) is when the recompute made the forecast, with the
+last SoC known then. A recompute runs every `EVJ_INTERVAL_SEC`; when they fail, the
 advice gets old (#128). Without `soc` in the request, an advice older than
 1 hour (or 3 intervals, when that is longer) is a `404`. With `soc` only the
 forecast is old, so there is an answer; `made_at` tells how old it is.

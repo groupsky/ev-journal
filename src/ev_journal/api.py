@@ -125,7 +125,7 @@ class Advice(BaseModel):
     reach_zone_end: float | None = None
     reach_departure: float | None = None
     computed_at: str | None = None
-    made_at: str  # when the recompute made the forecast and read the car's SoC (#128)
+    made_at: str  # when the recompute made the forecast, with the last SoC known then (#128)
 
 
 class PlaceIn(BaseModel):
