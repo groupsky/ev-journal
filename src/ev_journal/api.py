@@ -398,7 +398,8 @@ class RoadCheck(BaseModel):
     checked_at: str = Field(description="Local time of the check.")
     for_: str = Field(alias="for", description="The trip start the check is for.")
     level: str | None = Field(
-        description="Worst level: GREEN, YELLOW or RED. Null: skipped, or no point known."
+        description="Worst level: GREEN, YELLOW or RED. Null: skipped, no point known, or "
+        "no warning but not every point known."
     )
     points: int = Field(description="Points along the way, 1 km apart.")
     road_points: int = Field(description="Points with Xweather road data.")
@@ -408,8 +409,9 @@ class RoadCheck(BaseModel):
         description="quota: no check, no key can pay for the summary; summary: quota: "
         "some points were not asked and have the estimate; detail: quota: "
         "the surface details were not asked; summary: failed, detail: failed: "
-        "the same, because the call failed; estimate: the Open-Meteo call failed, "
-        "the points without road data are left out. Several reasons are joined by '; '."
+        "the same, because the call failed; estimate: the Open-Meteo call failed "
+        "or does not cover the time of a point, or a value is missing; points without road data "
+        "and without an estimate are not known. Several reasons are joined by '; '."
     )
     quota_left: int | None = Field(description="Xweather accesses left this period.")
 
@@ -1546,15 +1548,24 @@ def create_app(
         soc: float | None = Query(None, ge=0, le=100),
         km_home: float | None = Query(None, ge=0),
     ):
+        now = datetime.now(tz)
+
+        def current(a: dict) -> dict:
+            """An advice for a morning that is over is no advice (#113)."""
+            if a["day"] != forecast.advice_day(now).isoformat():
+                raise Fail(404, "no advice for the next morning yet")
+            return a
+
         if soc is not None or km_home is not None:
             ctx = advice_ctx()  # one read: the advice and its inputs match
             if ctx is None:
                 raise Fail(404, "no advice yet")
-            return forecast.on_request(ctx, soc, km_home, datetime.now(tz))
+            current(ctx["advice"])
+            return forecast.on_request(ctx, soc, km_home, now)
         a = advice()
         if a is None:
             raise Fail(404, "no advice yet")
-        return a
+        return current(a)
 
     app.include_router(r)
     return app

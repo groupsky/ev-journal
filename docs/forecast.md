@@ -272,9 +272,9 @@ sees a trip only after it ends, so the client gives what it knows live.
 - The message starts with the arrival SoC: "При пристигане около 41 % на екрана.
   Утре: …".
 - Limits: it gives `404` while there is no cached advice (also when the car's
-  SoC was unknown at the last recompute, even if the client sends `soc`). For
-  up to one interval after 12:00 the cached advice is still the one for this
-  morning, whose zone is over; the next recompute moves it to tomorrow.
+  SoC was unknown at the last recompute, even if the client sends `soc`). It
+  also gives `404` when the cached advice is for a morning that is over (#113):
+  from 12:00 until the next recompute, and as long as the recomputes fail.
 
 ## Delivery
 
