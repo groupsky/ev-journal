@@ -5,11 +5,11 @@ import re
 from zoneinfo import ZoneInfo
 
 import pytest
-from week import PLACES, week
+from week import MIN, PLACES, week
 
 from ev_journal import cleanup, outputs
 from ev_journal.influx import Influx
-from ev_journal.journeys import build
+from ev_journal.journeys import Trip, build
 
 UTC = ZoneInfo("UTC")
 
@@ -110,6 +110,17 @@ def test_shorter_journey_keeps_no_point_after_its_end():
     assert gone == {(tags, t) for (tags, t) in before if tags == f"journey={j.id}" and t > j.end}
     assert gone
     assert cleanup.cleanup(db, db, split) == 0
+
+
+def test_overlapping_trips_lose_no_point():
+    w = week()
+    a = w.trips[0]
+    w.trips.append(Trip(start=a.start + 5 * MIN, end=a.end - 10 * MIN, kwh=1.0))
+    r = build(w.trips, w.charges, w.fixes, PLACES, UTC)
+    j = r.journeys[0]
+    assert j.end < a.end  # the trip that starts last ends first
+    db = FakeInflux()
+    assert _run(db, r) == 0
 
 
 def merged_end(r, jid):

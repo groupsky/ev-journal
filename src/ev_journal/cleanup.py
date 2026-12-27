@@ -37,7 +37,8 @@ def stale_statements(reader: Influx, r: Result) -> list[str]:
         rows = reader.query(f'SELECT "{KEY_FIELD[m]}" FROM "{m}"')
         for t in sorted({int(row["time"]) for row in rows} - keep):
             out.append(f'DELETE FROM "{m}" WHERE time = {t}ms')
-    ends = {str(j.id): j.end for j in r.journeys}
+    # The latest end of its trips: with overlapping trip rows, j.end can be earlier.
+    ends = {str(j.id): max(t.end for t in j.trips) for j in r.journeys}
     # One row per journey, at the time of its last point.
     rows = reader.query('SELECT last("lat") FROM "ev_track" GROUP BY "journey"')
     for row in sorted(rows, key=lambda row: row["journey"]):
