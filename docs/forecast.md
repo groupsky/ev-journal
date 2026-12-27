@@ -72,6 +72,26 @@ holidays to learn from alone.
 - Standby drain is left out. It is about 0.2 kWh a day, well under the
   margin, and the trips do not include it.
 
+### Planned trips
+
+[#19](https://github.com/groupsky/ev-journal/issues/19). A trip that no past
+day can tell. The owner's client sets it through the API
+([api.md](api.md#planned-trips)): a day and a place, or a saved route.
+
+- Its **km** = the straight lines from home along the places of the route and
+  back home × 1.3 (the detour factor, as for `km_home`). So it is a drive there
+  and back on one day. For a one-way trip this is too much, which is the safe
+  side.
+- Its **energy** = km × the kWh per km of the last 28 days (0.18 without any).
+  It is added to the normal day and to the bad day, on top of the usual
+  driving of that day. So plan only a trip that is not usual: the way to work
+  is in the forecast already.
+- **Only the plans of the next morning's day count.** A plan for a later day
+  waits, and a plan that is over never counts again. Two plans for a day add up.
+- The advice says it: `plans`, `plan_kwh` and a sentence in the message.
+- The back-test and `ev_forecast` are without plans. The trip itself counts
+  later as a past day, like any other.
+
 ### Rhythms: effects
 
 [#25](https://github.com/groupsky/ev-journal/issues/25). The pools above
@@ -138,17 +158,35 @@ on the same 91 days they are scored on; the effects families on the last
 | 28 | p95 | 0 | 92.3 % | 10.3 kWh |
 
 The goal was 90 %. Workdays: 93.7 %; off days: 88.5–89.3 %. 4 of the 7
-missed days were long trips over 20 kWh; planned trips are the input that
-would catch those.
+missed days were long trips over 20 kWh; [planned trips](#planned-trips) are
+the input that would catch those.
 
-Left out for now:
+### Temperature: tried, left out
 
-- **Temperature.** Wh/km did not change with the morning temperature in the
-  data so far (6–27 °C). It needs cold mornings to learn from. The
-  Open-Meteo forecast is already in InfluxDB (`"weather"."weather"`,
-  `kind = forecast`).
-- **Planned trips** (a route or a place for tomorrow, by voice or from a
-  calendar).
+[#19](https://github.com/groupsky/ev-journal/issues/19). The cold does cost
+energy: at a morning (06–09 h) below 5 °C the car uses about 40–50 % more
+kWh/100 km than above 10 °C. But a temperature term does not make the forecast better.
+
+Tried on real data to 2026-12-26, the last 91 days, walk-forward, 31 of them
+with a morning below 5 °C and 16 below 0 °C. The term learns kWh per km =
+a + b × (degrees below a limit) from the days before, and scales each day of
+the pool from its morning temperature to that of the forecast day. It got the
+**measured** morning temperature, so a real weather forecast can only do worse.
+
+| term | bad day covers | normal-day error | mean over-forecast |
+|---|---|---|---|
+| **none** | **94.5 %** | **4.13 kWh** | **8.7 kWh** |
+| below 10 °C | 94.5 % | 4.40 kWh | 9.9 kWh |
+| below 15 °C | 95.6 % | 4.26 kWh | 9.1 kWh |
+| below 20 °C | 94.5 % | 4.21 kWh | 8.9 kWh |
+| kWh per °C against the pool | 95.6 % | 4.44 kWh | 9.6 kWh |
+
+With the margin of each term set so that all cover the same 94.5 %, the mean
+over-forecast is 8.7 kWh for none and 8.7–9.9 kWh for the terms. On the 31 cold
+days alone the order of the normal-day error is the same (5.07 kWh for none, 5.27–5.75 with a
+term). Why: the pool is the last 28 days, so it follows the season by itself,
+and what is left is mostly how far the car goes, which the temperature does
+not tell.
 
 ## Advice
 

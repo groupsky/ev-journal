@@ -23,7 +23,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from starlette.datastructures import Headers
 
 from ev_journal import (
@@ -32,6 +32,7 @@ from ev_journal import (
     forecast,
     heating,
     homecharge,
+    plans,
     proxy,
     tyredays,
     tyres,
@@ -105,6 +106,8 @@ class Advice(BaseModel):
     day_type: str  # workday, weekend, holiday or an extra type from the settings
     normal_kwh: float
     bad_kwh: float
+    plans: int = Field(0, description="Planned trips in the forecast (#19).")
+    plan_kwh: float = Field(0, description="What they add to normal_kwh and bad_kwh.")
     soc_now: float
     target: float
     level: Literal["low", "mid", "high"] | None
@@ -208,6 +211,30 @@ class Label(BaseModel):
     label: Literal["commute", "other"] | None
     not_me: bool
     updated_at: int
+
+
+class PlanIn(BaseModel):
+    day: date = Field(description="Local day of the trip, today or later.")
+    route_id: str | None = Field(None, description="A saved route. This or place_id, not both.")
+    place_id: str | None = None
+
+    @model_validator(mode="after")
+    def _one_target(self):
+        if (self.route_id is None) == (self.place_id is None):
+            raise ValueError("needs route_id or place_id, not both")
+        return self
+
+
+class Plan(BaseModel):
+    id: str
+    day: str
+    route_id: str | None
+    place_id: str | None
+    km: float | None = Field(
+        description="Estimated road km from home along the places and back home. null when the"
+        " route, one of its places or the home place is gone: the plan does not count then."
+    )
+    created_at: int
 
 
 class CommandIn(BaseModel):
@@ -1095,6 +1122,56 @@ def create_app(
     @r.delete("/routes/{route_id}", response_model=Written, responses=nf)
     def delete_route(route_id: str, version: int | None = None, conn=Depends(db)):
         return remove(conn, "routes", route_id, version)
+
+    def plan_view(conn, row) -> Plan:
+        km = plans.km(conn, row)
+        return Plan(**{**dict(row), "km": None if km is None else round(km, 1)})
+
+    @r.get("/plans", response_model=list[Plan])
+    def list_plans(conn=Depends(db)):
+        """The planned trips from today on, by day."""
+        with write_tx(conn, "DEFERRED"):
+            rows = conn.execute(
+                "SELECT * FROM plans WHERE day >= ? ORDER BY day, created_at, id",
+                (today().isoformat(),),
+            ).fetchall()
+            return [plan_view(conn, x) for x in rows]
+
+    @r.post(
+        "/plans",
+        response_model=Plan,
+        status_code=201,
+        responses={200: {"model": Plan, "description": "A repeat; the plan is there already."}},
+    )
+    def create_plan(p: PlanIn, response: Response, conn=Depends(db)):
+        """Plan a trip to a place or along a saved route on a day. The next
+        recompute adds its energy to the forecast of that day."""
+        if p.day < today():
+            raise Fail(422, "day: it is over")
+        table, target = ("routes", p.route_id) if p.route_id else ("places", p.place_id)
+        with write_tx(conn):
+            if not conn.execute(
+                f"SELECT 1 FROM {table} WHERE id = ? AND deleted = 0", (target,)
+            ).fetchone():
+                raise Fail(422, f"unknown {table[:-1]} id: {target}")
+            key = (p.day.isoformat(), p.route_id, p.place_id)
+            same_plan = "SELECT * FROM plans WHERE day = ? AND route_id IS ? AND place_id IS ?"
+            row = conn.execute(same_plan, key).fetchone()
+            if row is not None:
+                response.status_code = 200
+            else:
+                conn.execute(
+                    "INSERT INTO plans VALUES (?, ?, ?, ?, ?)",
+                    (uuid.uuid4().hex[:12], *key, store.now_ms()),
+                )
+                row = conn.execute(same_plan, key).fetchone()
+            return plan_view(conn, row)
+
+    @r.delete("/plans/{plan_id}", status_code=204, response_class=Response, responses=nf)
+    def delete_plan(plan_id: str, conn=Depends(db)):
+        with write_tx(conn):
+            if not conn.execute("DELETE FROM plans WHERE id = ?", (plan_id,)).rowcount:
+                raise Fail(404, "not found")
 
     def day_range(first: date, last: date) -> None:
         if last < first or (last - first).days >= MAX_DAYS:

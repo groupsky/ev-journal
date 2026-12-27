@@ -554,6 +554,27 @@ On the day of a swap, `swap` is true and all values are `null`. Compare
 only days with the same `set_id`. `from` after `to`, or more than 400 days,
 gets `422`. Rules: [design.md](design.md#tyre-readings-by-day).
 
+## Planned trips
+
+A trip that the forecast cannot know, for example a long drive tomorrow
+([forecast.md](forecast.md#planned-trips)). Only the full token may use it.
+
+| method | path | does |
+|---|---|---|
+| `GET` | `/plans` | the plans from today on, by day |
+| `POST` | `/plans` | plan `{"day": "YYYY-MM-DD", "route_id": "…"}` or `{"day": …, "place_id": "…"}` |
+| `DELETE` | `/plans/{id}` | remove it (`204`) |
+
+- `day` is the local day of the trip, today or later. A day that is over, an
+  unknown id, or both ids or none give `422`.
+- The answer has the `id` and `km`, the estimated road km from home and back.
+  `km` is `null` when the route, one of its places or the home place is gone;
+  the plan does not count then.
+- The same day and the same route or place again is the same plan (`200`), so
+  a client can send it twice. Other plans for the day add up.
+- The advice has the plan after the next recompute, at most
+  `EVJ_INTERVAL_SEC` later. Its `plans` tells how many are in it.
+
 ## Advice
 
 `GET /advice`: tomorrow's forecast and charging advice from the last
@@ -569,6 +590,9 @@ last SoC known then. A recompute runs every `EVJ_INTERVAL_SEC`; when they fail, 
 advice gets old (#128). Without `soc` in the request, an advice older than
 1 hour (or 3 intervals, when that is longer) is a `404`. With `soc` only the
 forecast is old, so there is an answer; `made_at` tells how old it is.
+
+`plans` and `plan_kwh` tell how many [planned trips](#planned-trips) are in the
+forecast and the kWh they add.
 
 A `404` means "not known", never "no charge needed".
 When the car charges now, `charging_now`, `now_level`, `now_since`,
