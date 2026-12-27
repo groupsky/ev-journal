@@ -15,14 +15,15 @@ DAY_MS = 86_400_000
 KEEP_AFTER_MS = 2 * DAY_MS  # a journey this old gets no late readings
 OUTSIDE_C = (-39.0, 60.0)  # -40 is what a wrong frame reads
 
-VERSION = 1  # of the speed days: raise it when a rule changes
-MAX_GAP_MS = 5_000  # frames further apart are not one piece
+VERSION = 2  # of the speed days: raise it when a rule changes
+MAX_GAP_MS = 15_000  # frames further apart are not one piece; the log has regular 12-15 s holes
 PIECE_MS = 10_000
 STEADY_KPH = 5.0  # in a piece the speed moves at most this much
 DRIFT_KPH = 2.0  # and ends this close to where it began (one step is 1.6)
 BAND_KPH = 10
 MIN_BAND_KM = 5.0
 SPEED_KPH = (0.0, 200.0)
+STOP_KPH = 3.0  # a frame at this speed or less is a stop, as in homy
 HV_V = (200.0, 450.0)  # 96 cells
 HV_A = (-600.0, 600.0)
 
@@ -79,30 +80,34 @@ def fill_temps(
 
 
 def pieces(frames: list[dict]) -> list[tuple[int, float, float, float]]:
-    """(start, km, kWh, mean km/h) of each steady piece of about 10 s.
+    """(start, km, kWh, mean km/h) of each steady piece of 10 to 25 s.
 
-    frames: "time", "speed_kph", "hv_a" (above 0: out of the battery), "hv_v"."""
-    rows = []
+    frames: "time", "speed_kph", "hv_a" (above 0: out of the battery), "hv_v".
+    A frame of a stop ends the piece."""
+    rows, stops = [], 0
     for r in sorted(frames, key=lambda r: r["time"]):
         v, a, u = r.get("speed_kph"), r.get("hv_a"), r.get("hv_v")
+        if v is not None and SPEED_KPH[0] <= v <= STOP_KPH:
+            stops += 1
+            continue
         if None in (v, a, u) or not (
             SPEED_KPH[0] <= v <= SPEED_KPH[1]
             and HV_A[0] <= a <= HV_A[1]
             and HV_V[0] <= u <= HV_V[1]
         ):
             continue
-        rows.append((int(r["time"]), v, a * u / 1000))
+        rows.append((int(r["time"]), v, a * u / 1000, stops))
     out, i = [], 0
     for k in range(1, len(rows)):
-        if rows[k][0] - rows[k - 1][0] > MAX_GAP_MS:
+        if rows[k][0] - rows[k - 1][0] > MAX_GAP_MS or rows[k][3] != rows[k - 1][3]:
             i = k
         elif rows[k][0] - rows[i][0] >= PIECE_MS:
             part = rows[i : k + 1]
-            speeds = [v for _t, v, _kw in part]
+            speeds = [r[1] for r in part]
             drift = abs(speeds[-1] - speeds[0])
             if max(speeds) - min(speeds) <= STEADY_KPH and drift <= DRIFT_KPH:
                 km = kwh = 0.0
-                for (t0, v0, p0), (t1, v1, p1) in zip(part, part[1:], strict=False):
+                for (t0, v0, p0, _), (t1, v1, p1, _) in zip(part, part[1:], strict=False):
                     h = (t1 - t0) / 3_600_000
                     km, kwh = km + (v0 + v1) / 2 * h, kwh + (p0 + p1) / 2 * h
                 out.append((part[0][0], km, kwh, km / (part[-1][0] - part[0][0]) * 3_600_000))

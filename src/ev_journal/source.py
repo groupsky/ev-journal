@@ -358,11 +358,11 @@ def outside_readings(db: Influx, start: int, end: int) -> list[tuple[int, float 
 
 
 def drive_frames(db: Influx, start: int, end: int) -> list[dict]:
-    """Speed, pack current and voltage of the frames with a driving speed (#97)."""
+    """Speed, pack current and voltage of all frames, also of the standing car:
+    they show the short stops (#97, #103)."""
     rows = _windowed(
         db,
-        "SELECT speed_kph, hv_a, hv_v FROM ioniq WHERE \"group\" = 'bms/2101'"
-        f" AND speed_kph > {MOVING_KPH}",
+        "SELECT speed_kph, hv_a, hv_v FROM ioniq WHERE \"group\" = 'bms/2101'",
         start,
         end,
     )
