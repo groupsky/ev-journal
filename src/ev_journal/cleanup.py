@@ -37,11 +37,17 @@ def stale_statements(reader: Influx, r: Result) -> list[str]:
         rows = reader.query(f'SELECT "{KEY_FIELD[m]}" FROM "{m}"')
         for t in sorted({int(row["time"]) for row in rows} - keep):
             out.append(f'DELETE FROM "{m}" WHERE time = {t}ms')
-    keep_tracks = {str(j.id) for j in r.journeys}
-    rows = reader.query('SHOW TAG VALUES FROM "ev_track" WITH KEY = "journey"')
-    # Journey ids are ms numbers; anything else is not ours to quote into a query.
-    for v in sorted({row["value"] for row in rows if row["value"].isdigit()} - keep_tracks):
-        out.append(f'DROP SERIES FROM "ev_track" WHERE "journey" = \'{v}\'')
+    ends = {str(j.id): j.end for j in r.journeys}
+    # One row per journey, at the time of its last point.
+    rows = reader.query('SELECT last("lat") FROM "ev_track" GROUP BY "journey"')
+    for row in sorted(rows, key=lambda row: row["journey"]):
+        v = row["journey"]
+        if not v.isdigit():  # Ids are ms numbers; anything else is not ours to quote into a query.
+            continue
+        if v not in ends:
+            out.append(f'DROP SERIES FROM "ev_track" WHERE "journey" = \'{v}\'')
+        elif int(row["time"]) > ends[v]:  # the journey got shorter
+            out.append(f'DELETE FROM "ev_track" WHERE "journey" = \'{v}\' AND time > {ends[v]}ms')
     return out
 
 
