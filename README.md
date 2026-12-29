@@ -75,8 +75,10 @@ environment points to.
 
 ## Run
 
-- `ev-journal` (or `ev-journal loop`): recompute and write every `EVJ_INTERVAL_SEC`.
-- `ev-journal run`: once. Ends with an error code when the InfluxDB write, its
+- `ev-journal` (or `ev-journal loop`): recompute every `EVJ_INTERVAL_SEC`. The
+  first run after a start writes all rows to InfluxDB, later runs only the new
+  and changed ones. Restart it after a restore of the database.
+- `ev-journal run`: once, and writes all rows. Ends with an error code when the InfluxDB write, its
   cleanup or the MQTT summary failed.
 - `ev-journal dry-run`: read only. Prints counts per month, the GPS km vs
   odometer gap, the station match counts and the back-tests.

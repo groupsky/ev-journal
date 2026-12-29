@@ -1,6 +1,7 @@
 """One failed output does not stop the rest of a run (#114). Made-up data."""
 
 import sys
+from copy import deepcopy
 from dataclasses import replace
 from urllib.error import HTTPError, URLError
 
@@ -8,7 +9,7 @@ import pytest
 from test_cleanup import FakeInflux, two_results
 
 from ev_journal import __main__ as cli
-from ev_journal import charges, cleanup, mqtt
+from ev_journal import charges, cleanup, mqtt, outputs
 from ev_journal.settings import Settings
 
 SECRET = "made-up-password"
@@ -85,6 +86,96 @@ def test_a_failed_output_does_not_stop_the_rest(world, monkeypatch, down):
     assert world["cleaned"] == (down in ("nothing", "mqtt"))
     # They could go out again each run while an output fails.
     assert world["reminded"] == (down in ("nothing", "cleanup"))
+
+
+def loop_writes(world, monkeypatch, results, down=()):
+    """Start the loop, one run per result. Returns the lines each run sent.
+    A run whose number is in down gets an error after InfluxDB took the lines."""
+    clock, sent = [1_800_000_000.0], []
+    todo = iter(results)
+    db = world["db"]
+
+    def compute(_s):
+        if (r := next(todo, None)) is None:
+            raise Stop
+        sent.append([])
+        return r
+
+    def write(lines):
+        sent[-1] += lines
+        type(db).write(db, lines)
+        if len(sent) in down:
+            raise OSError(110, "made-up timeout")
+
+    def sleep(sec):
+        clock[0] += sec
+
+    with monkeypatch.context() as m:
+        m.setattr(db, "write", write)
+        m.setattr(cli, "compute", compute)
+        m.setattr(cli.time, "time", lambda: clock[0])
+        m.setattr(cli.time, "sleep", sleep)
+        m.setattr(sys, "argv", ["ev-journal", "loop"])
+        with pytest.raises(Stop):
+            cli.main()
+    return sent
+
+
+def variant(r):
+    """The same result with another trip, journey and month."""
+    r = deepcopy(r)
+    r.trips[0].km += 1
+    r.journeys[1].label = "made up"
+    r.months[0].km += 1
+    return r
+
+
+def test_only_changed_rows_are_written_again(world, monkeypatch):
+    r = world["result"]
+    r2 = variant(r)
+    old, new = outputs.influx_lines(r), outputs.influx_lines(r2)
+    diff = [ln for ln in new if ln not in old]
+    names = {ln.split(" ")[0] for ln in diff}
+    assert {"ev_trips", "ev_journeys", "ev_month"} <= names and "ev_track" not in names
+    assert loop_writes(world, monkeypatch, [r, r, r2, r2]) == [old, [], diff, []]
+
+
+def test_the_first_run_after_a_start_writes_everything(world, monkeypatch):
+    r = world["result"]
+    full = outputs.influx_lines(r)
+    assert loop_writes(world, monkeypatch, [r, r]) == [full, []]
+    assert loop_writes(world, monkeypatch, [r, r]) == [full, []]
+
+
+def test_a_failed_write_is_sent_again(world, monkeypatch):
+    r = world["result"]
+    r2 = variant(r)
+    old, new = outputs.influx_lines(r), outputs.influx_lines(r2)
+    diff = [ln for ln in new if ln not in old]
+    assert loop_writes(world, monkeypatch, [r, r, r], down=[1]) == [old, old, []]
+    assert loop_writes(world, monkeypatch, [r, r2, r2, r2], down=[2]) == [old, diff, diff, []]
+    # The failed write can have changed rows: going back to the old ones sends them.
+    back = [ln for ln in old if ln not in new]
+    assert loop_writes(world, monkeypatch, [r, r2, r, r], down=[2]) == [old, diff, back, []]
+
+
+def test_a_row_that_comes_back_is_written_again(world, monkeypatch):
+    """The cleanup has deleted it in between."""
+    split, merged, _ = two_results()
+    for r in (split, merged):
+        r.rhythm = world["result"].rhythm
+    a, b = outputs.influx_lines(split), outputs.influx_lines(merged)
+    sent = loop_writes(world, monkeypatch, [split, merged, split])
+    assert sent == [a, [x for x in b if x not in a], [x for x in a if x not in b]]
+
+
+def test_two_rows_of_one_point_stay_together():
+    """InfluxDB keeps the last one, so a change of the first sends both."""
+    a, b, c = "m,t=a\\ b x=1.0 5", "m,t=a\\ b x=2.0 5", "m,t=a\\ c x=1.0 5"
+    known = outputs.point_hashes([a, b, c])
+    a2 = a.replace("1.0", "3.0")
+    assert outputs.changed([a, b, c], known) == []
+    assert outputs.changed([a2, b, c], known) == [a2, b]
 
 
 def test_no_cleanup_after_a_failed_write(world, monkeypatch, capsys):

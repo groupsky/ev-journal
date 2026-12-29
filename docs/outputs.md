@@ -1,7 +1,7 @@
 # Outputs
 
-Every run reads all of the history and recomputes everything. Each row is
-written at the same timestamp every time, so a rerun overwrites and never
+Every run reads all of the history and recomputes everything. Each row
+always has the same timestamp, so writing it again overwrites and never
 duplicates. Times are epoch milliseconds. All numbers are floats.
 
 A failed output does not stop the others (#114). When the InfluxDB write or
@@ -41,6 +41,18 @@ for the next good run.
 - **Month**: local calendar month of the start time.
 
 ## InfluxDB (write user)
+
+### When a row is written
+
+- **All rows:** at the first run after each start of `ev-journal loop`, and at
+  each `ev-journal run`. There is no other full write.
+- **Only new and changed rows:** at every later run of the loop (#139).
+  Writing all rows each time made InfluxDB merge its old shards again and again.
+- The loop keeps a hash of each row in memory. A row counts as written only
+  when InfluxDB accepted the whole write. After a failed write, the next run
+  sends its rows again.
+- **After a restore of the database, restart ev-journal** (or do `ev-journal
+  run` once). The loop does not see that rows are missing.
 
 ### `ev_trips` — one row per trip, at its start
 

@@ -280,7 +280,7 @@ def loop_checks(monkeypatch, tmp_path, start, hours, plug_check=None):
     with monkeypatch.context() as m:
         m.setattr(cli.time, "time", lambda: clock[0])
         m.setattr(cli.time, "sleep", sleep)
-        m.setattr(cli, "run", lambda s, got: got(Result([], [], [], [])))
+        m.setattr(cli, "run", lambda s, got, known: got(Result([], [], [], [])))
         m.setattr(cli, "plug_check", check)
         m.setattr(cli.Settings, "from_env", classmethod(lambda c: replace(s, tz=TZ.key)))
         m.setattr(sys, "argv", ["ev-journal", "loop"])

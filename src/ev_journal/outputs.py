@@ -1,5 +1,6 @@
 """Rows for InfluxDB and the MQTT summary."""
 
+import re
 import sys
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
@@ -26,6 +27,27 @@ NO_CHARGES = (
 
 def _pid(p):
     return p.id if p else None
+
+
+def _point(ln: str) -> int:
+    """The point a line writes: its measurement and tags, and its time."""
+    return hash((re.split(r"(?<!\\) ", ln, maxsplit=1)[0], ln.rpartition(" ")[2]))
+
+
+def point_hashes(lines: list[str]) -> dict[int, int]:
+    """Point -> hash of its lines. Hashes keep the memory small. They are
+    valid only inside this process."""
+    out: dict[int, int] = {}
+    for ln in lines:
+        p = _point(ln)
+        out[p] = hash((out.get(p), ln))  # two lines can write the same point
+    return out
+
+
+def changed(lines: list[str], known: dict[int, int]) -> list[str]:
+    """The lines of the points that are new or differ from the known ones."""
+    now = point_hashes(lines)
+    return [ln for ln in lines if known.get(p := _point(ln)) != now[p]]
 
 
 def influx_lines(r: Result) -> list[str]:
