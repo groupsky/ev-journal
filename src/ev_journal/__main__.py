@@ -1,6 +1,7 @@
 """ev-journal [loop|run|dry-run|import-ovms DIR]
 
-loop (the default): run every EVJ_INTERVAL_SEC seconds, run the plug check
+loop (the default): run every EVJ_INTERVAL_SEC seconds (the first run writes
+  all rows to InfluxDB, the later ones only what changed), run the plug check
   at EVJ_PLUG_CHECK_AT, the road check EVJ_ROAD_LEAD_MIN before the next
   likely trip when the Xweather key is set, and serve the API on EVJ_API_PORT when
   EVJ_API_TOKEN_FILE is set.
@@ -363,10 +364,29 @@ def keep_advice(s: Settings, r: Result, check: bool = False) -> None:
         print(f"ev-journal: the evening advice is not kept: {e!r}", file=sys.stderr)
 
 
-def run(s: Settings, got: Callable[[Result], None] = lambda r: None) -> list[str]:
+def write_changed(db: Influx, lines: list[str], known: dict[int, int]) -> int:
+    """Write the lines that differ from known, the points that InfluxDB has
+    (#139). Returns how many."""
+    todo, now = outputs.changed(lines, known), outputs.point_hashes(lines)
+    # Forget these first: a failed write can be half done, and the cleanup
+    # deletes the points that are gone.
+    for p in [p for p, h in known.items() if now.get(p) != h]:
+        del known[p]
+    db.write(todo)
+    known.update(now)
+    return len(todo)
+
+
+def run(
+    s: Settings,
+    got: Callable[[Result], None] = lambda r: None,
+    known: dict[int, int] | None = None,
+) -> list[str]:
     """Recompute, then write all outputs. got takes the result before the
-    outputs. A failed output is logged and does not stop the others (#114).
-    Returns the names of the main outputs that failed."""
+    outputs. known: the points that earlier runs wrote to InfluxDB; this run
+    updates it. Without it all rows are written. A failed output is logged
+    and does not stop the others (#114). Returns the names of the main outputs
+    that failed."""
     r = compute(s)
     got(r)
     keep_advice(s, r)
@@ -382,7 +402,9 @@ def run(s: Settings, got: Callable[[Result], None] = lambda r: None) -> list[str
 
     db = Influx(s.influx_url, s.influx_db, s.influx_write_user, s.influx_write_password)
     lines = outputs.influx_lines(r)
-    output("InfluxDB write", lambda: db.write(lines))
+    sent = output(
+        "InfluxDB write", lambda: write_changed(db, lines, {} if known is None else known)
+    )
     written = not failed
     if s.mqtt_url:
         from ev_journal import mqtt
@@ -423,7 +445,7 @@ def run(s: Settings, got: Callable[[Result], None] = lambda r: None) -> list[str
         feed = f"failed: {e!r}"
     print(
         f"ev-journal: {len(r.trips)} trips, {len(r.journeys)} journeys,"
-        f" {len(lines)} rows{'' if written else ' not written'},"
+        f" {len(lines)} rows{f' ({sent} written)' if written else ' not written'},"
         f" {'no' if deleted is None else deleted} stale deleted, station feed {feed}"
     )
     return failed
@@ -1104,6 +1126,7 @@ def main() -> None:
             state["rhythm"] = r.rhythm
 
         tz, next_run = ZoneInfo(s.tz), 0
+        known: dict[int, int] = {}  # empty: the first run writes all rows
         now = int(time.time() * 1000)
         next_check = None
         if s.plug_check_at:  # also a check that the restart has just missed (#117)
@@ -1130,7 +1153,7 @@ def main() -> None:
                 continue
             next_run = now + s.interval_sec * 1000
             try:
-                run(s, got)
+                run(s, got, known)
             except Exception as e:  # keep the loop alive; the next run recomputes all
                 print(f"ev-journal: run failed: {e!r}", file=sys.stderr)
     else:

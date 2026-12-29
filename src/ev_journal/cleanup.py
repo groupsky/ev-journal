@@ -1,6 +1,6 @@
 """Delete rows that a recompute no longer produces.
 
-Each run writes all rows at the same timestamps, so a rerun never
+Each row always has the same timestamp, so writing it again never
 duplicates. But when two journeys merge, the second one's old row would
 stay. So after writing, the rows that exist but were not produced are
 deleted. Usually there are none, so this costs only a few reads.
