@@ -118,6 +118,8 @@ what is built and released, and answers for it.
 You may use AI tools. You answer for what you send: understand it, run it and
 keep it small. Say in the pull request which tool wrote a big part.
 
+How to set it up, test it and send it: [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Image
 
 CI builds the image on every PR. On `main` it pushes
