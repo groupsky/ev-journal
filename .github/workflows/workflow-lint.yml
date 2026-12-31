@@ -48,8 +48,9 @@ jobs:
           get shellcheck "koalaman/shellcheck/releases/download/v$SHELLCHECK_VERSION/shellcheck-v$SHELLCHECK_VERSION.linux.x86_64.tar.gz" "$SHELLCHECK_SHA256"
           mv "$tools/shellcheck-v$SHELLCHECK_VERSION/shellcheck" "$tools/shellcheck"
           "$tools/shellcheck" --version
+      # --collect=all: also a workflow file that is in .gitignore.
       - name: zizmor
-        run: '"$RUNNER_TEMP/workflow-lint/zizmor" --offline --no-config --strict-collection --min-severity high .'
+        run: '"$RUNNER_TEMP/workflow-lint/zizmor" --offline --no-config --strict-collection --collect=all --min-severity high .'
       - name: actionlint
         if: ${{ !cancelled() }}
         run: '"$RUNNER_TEMP/workflow-lint/actionlint" -color -pyflakes= -shellcheck="$RUNNER_TEMP/workflow-lint/shellcheck"'
